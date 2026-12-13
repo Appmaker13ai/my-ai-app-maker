@@ -4,6 +4,9 @@ import google.genai as genai
 import streamlit.components.v1 as components
 from supabase import create_client
 import re
+from datetime import datetime, timezone
+
+ADMIN_EMAIL = "mahenderdeshwalia@gmail.com"
 
 st.set_page_config(
     page_title="APPORA AI - AI App Maker",
@@ -305,6 +308,24 @@ if not st.session_state.access_token:
 
 else:
 
+    # CURRENT USER DETAILS
+    try:
+        user_response = supabase.auth.get_user()
+        current_user = user_response.user
+
+        if not current_user:
+            st.error("Login session verify nahi ho paaya.")
+            st.stop()
+
+        current_user_id = current_user.id
+        current_user_email = (current_user.email or "").lower()
+
+        is_admin = current_user_email == ADMIN_EMAIL.lower()
+
+    except Exception as e:
+        st.error(f"User verification error: {e}")
+        st.stop()
+
     st.markdown("""
     <div class="panel">
         <h2 style="color:#48cfff;">
@@ -437,6 +458,238 @@ Requirements:
 
     else:
         st.info("Abhi aapne koi app generate nahi kiya.")
+
+    # -------------------------------
+    # SUPPORT CHAT - CUSTOMER
+    # -------------------------------
+
+    st.divider()
+
+    st.markdown("### 💬 Support & Feedback")
+
+    st.write(
+        "Koi sujhav, shikayat ya problem hai? "
+        "Humein yahan message bhejein."
+    )
+
+    with st.form("customer_support_form", clear_on_submit=True):
+
+        support_category = st.selectbox(
+            "Message Category",
+            [
+                "Suggestion",
+                "Complaint",
+                "Technical Problem",
+                "Other"
+            ]
+        )
+
+        support_message = st.text_area(
+            "Apna message likhein",
+            placeholder="Yahan apna sujhav ya shikayat likhein..."
+        )
+
+        send_support = st.form_submit_button(
+            "📨 Send Message"
+        )
+
+        if send_support:
+
+            if not support_message.strip():
+                st.warning("Pehle apna message likhein.")
+
+            else:
+                try:
+                    supabase.table("support_messages").insert({
+                        "user_id": current_user_id,
+                        "category": support_category,
+                        "message": support_message.strip()
+                    }).execute()
+
+                    st.success("Aapka message successfully bhej diya gaya!")
+
+                    st.rerun()
+
+                except Exception as e:
+                    st.error(f"Message send error: {e}")
+
+    # -------------------------------
+    # CUSTOMER MESSAGE HISTORY
+    # -------------------------------
+
+    st.markdown("### 📩 My Support Messages")
+
+    try:
+        my_messages = (
+            supabase.table("support_messages")
+            .select("id,category,message,admin_reply,status,created_at")
+            .eq("user_id", current_user_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+
+        if my_messages.data:
+
+            for msg in my_messages.data:
+
+                with st.container(border=True):
+
+                    st.write("**Category:**", msg["category"])
+
+                    st.write("**Your Message:**")
+                    st.write(msg["message"])
+
+                    st.write(
+                        "**Status:**",
+                        msg.get("status") or "Pending"
+                    )
+
+                    if msg.get("admin_reply"):
+
+                        st.success(
+                            "APPORA Admin Reply: "
+                            + msg["admin_reply"]
+                        )
+
+                    else:
+                        st.info("Admin ka reply abhi pending hai.")
+
+        else:
+            st.info("Abhi koi support message nahi hai.")
+
+    except Exception as e:
+        st.error(f"Message history error: {e}")
+
+    # -------------------------------
+    # ADMIN INBOX
+    # -------------------------------
+
+    if is_admin:
+
+        st.divider()
+
+        st.markdown("## 🛡️ APPORA Admin Inbox")
+
+        st.write("Customers ke sujhav aur shikayatein yahan dekhein.")
+
+        try:
+
+            admin_messages = (
+                supabase.table("support_messages")
+                .select(
+                    "id,user_id,category,message,"
+                    "admin_reply,status,created_at"
+                )
+                .order("created_at", desc=True)
+                .execute()
+            )
+
+            if admin_messages.data:
+
+                st.success(
+                    f"Total Messages: {len(admin_messages.data)}"
+                )
+
+                for msg in admin_messages.data:
+
+                    with st.container(border=True):
+
+                        st.markdown(
+                            f"### Message #{msg['id']}"
+                        )
+
+                        st.write(
+                            "**Customer ID:**",
+                            msg["user_id"]
+                        )
+
+                        st.write(
+                            "**Category:**",
+                            msg["category"]
+                        )
+
+                        st.write("**Customer Message:**")
+                        st.write(msg["message"])
+
+                        st.write(
+                            "**Current Status:**",
+                            msg.get("status") or "Pending"
+                        )
+
+                        with st.form(
+                            f"admin_reply_form_{msg['id']}"
+                        ):
+
+                            reply = st.text_area(
+                                "Admin Reply",
+                                value=msg.get("admin_reply") or "",
+                                key=f"admin_reply_{msg['id']}"
+                            )
+
+                            status_options = [
+                                "Pending",
+                                "In Progress",
+                                "Solved"
+                            ]
+
+                            current_status = (
+                                msg.get("status") or "Pending"
+                            )
+
+                            if current_status not in status_options:
+                                status_options.insert(
+                                    0,
+                                    current_status
+                                )
+
+                            selected_status = st.selectbox(
+                                "Update Status",
+                                status_options,
+                                index=status_options.index(
+                                    current_status
+                                ),
+                                key=f"admin_status_{msg['id']}"
+                            )
+
+                            save_reply = st.form_submit_button(
+                                "💬 Save Reply"
+                            )
+
+                            if save_reply:
+
+                                try:
+
+                                    supabase.table(
+                                        "support_messages"
+                                    ).update({
+
+                                        "admin_reply": reply.strip(),
+                                        "status": selected_status,
+                                        "replied_at": datetime.now(
+                                            timezone.utc
+                                        ).isoformat()
+
+                                    }).eq(
+                                        "id",
+                                        msg["id"]
+                                    ).execute()
+
+                                    st.success(
+                                        "Reply successfully save ho gaya!"
+                                    )
+
+                                    st.rerun()
+
+                                except Exception as e:
+                                    st.error(
+                                        f"Reply save error: {e}"
+                                    )
+
+            else:
+                st.info("Abhi koi customer message nahi aaya.")
+
+        except Exception as e:
+            st.error(f"Admin Inbox error: {e}")
 
 # -------------------------------
 # APPORA FOOTER
