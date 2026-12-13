@@ -3,6 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="APPORA AI"
+        android:icon="@drawable/ic_appora"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
