@@ -51,6 +51,12 @@ def inject_appora_cloud_support(html, appora_app_id):
   const config = __APPORA_CONFIG__;
   if (!window.supabase || !window.supabase.createClient) {
     console.error("APPORA cloud library could not load.");
+    document.addEventListener("DOMContentLoaded", () => {
+      const blocked = document.createElement("div");
+      blocked.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#071329;color:#fff;font:16px Arial,sans-serif;text-align:center";
+      blocked.textContent = "APPORA secure login could not load. Please check your internet connection and refresh this app.";
+      document.body.appendChild(blocked);
+    });
     return;
   }
 
@@ -188,8 +194,12 @@ def inject_appora_cloud_support(html, appora_app_id):
       status.textContent = "Logging in...";
       const email = gate.querySelector("#appora-login-email").value.trim();
       const password = gate.querySelector("#appora-login-password").value;
-      const result = await window.APPORA.auth.signIn(email, password);
-      status.textContent = result.error ? result.error.message : "Login successful.";
+      try {
+        const result = await window.APPORA.auth.signIn(email, password);
+        status.textContent = result.error ? result.error.message : "Login successful.";
+      } catch (error) {
+        status.textContent = error.message || "Login failed. Please try again.";
+      }
     });
 
     gate.querySelector("#appora-signup-form").addEventListener("submit", async (event) => {
@@ -197,13 +207,17 @@ def inject_appora_cloud_support(html, appora_app_id):
       status.textContent = "Creating account...";
       const email = gate.querySelector("#appora-signup-email").value.trim();
       const password = gate.querySelector("#appora-signup-password").value;
-      const result = await window.APPORA.auth.signUp(email, password);
-      if (result.error) {
-        status.textContent = result.error.message;
-      } else if (!result.data.session) {
-        status.textContent = "Account created. Please confirm your email, then log in here.";
-      } else {
-        status.textContent = "Account created successfully.";
+      try {
+        const result = await window.APPORA.auth.signUp(email, password);
+        if (result.error) {
+          status.textContent = result.error.message;
+        } else if (!result.data.session) {
+          status.textContent = "Account created. Please confirm your email, then log in here.";
+        } else {
+          status.textContent = "Account created successfully.";
+        }
+      } catch (error) {
+        status.textContent = error.message || "Account creation failed. Please try again.";
       }
     });
 
