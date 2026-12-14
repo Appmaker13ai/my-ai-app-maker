@@ -40,6 +40,15 @@ if "refresh_token" not in st.session_state:
 if "my_apps" not in st.session_state:
     st.session_state.my_apps = []
 
+if "generated_html" not in st.session_state:
+    st.session_state.generated_html = ""
+
+if "generated_app_name" not in st.session_state:
+    st.session_state.generated_app_name = ""
+
+if "generated_app_idea" not in st.session_state:
+    st.session_state.generated_app_idea = ""
+
 # Restore login session
 if st.session_state.access_token and st.session_state.refresh_token:
     try:
@@ -370,81 +379,124 @@ else:
 
         if not app_name.strip() or not idea.strip():
             st.warning("App ka naam aur zaroorat dono likhein.")
-
         else:
-
             try:
-
                 api_key = st.secrets["GEMINI_API_KEY"]
-
                 with st.spinner("APPORA AI aapka app bana raha hai..."):
-
                     client = genai.Client(api_key=api_key)
-
                     prompt = f"""
 You are APPORA AI, an expert web app developer.
-
-Create a complete working mobile-friendly web application.
+Create a complete, self-contained, mobile-friendly web application.
 
 App name: {app_name}
-
 User requirements:
 {idea}
 
-Requirements:
-1. Create a professional and beautiful design.
-2. Make it responsive for mobile and desktop.
-3. Include working buttons and functions.
-4. Use HTML, CSS and JavaScript inside one HTML file.
-5. Do not require external libraries unless necessary.
-6. Return only complete HTML code.
-7. Start with <!DOCTYPE html> and end with </html>.
+Rules:
+- Return one complete HTML document only.
+- Include all CSS and JavaScript inside the HTML file.
+- Every visible button and form must have a real working action.
+- Do not use placeholder buttons or unfinished TODO features.
+- Do not rely on local server files or paid services.
+- Use browser localStorage for data that should persist on this device.
+- Make the layout responsive and touch-friendly.
+- Start with <!DOCTYPE html> and end with </html>.
 """
-
                     response = client.models.generate_content(
                         model="gemini-3.8-flash",
                         contents=prompt
                     )
-
-                    result = response.text or ""
-
+                    result = (response.text or "").strip()
+                    result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
+                    result = re.sub(r"\s*```\s*$", "", result)
                     match = re.search(
-                        r"<!DOCTYPE html>.*?</html>",
+                        r"<!DOCTYPE\s+html\b.*?</html\s*>",
                         result,
                         re.IGNORECASE | re.DOTALL
                     )
-
-                    if match:
-
-                        html = match.group(0)
-
-                        st.success("🎉 Aapka App Taiyar Hai!")
-
-                        st.markdown("### 👀 App Preview")
-
-                        components.html(
-                            html,
-                            height=600,
-                            scrolling=True
-                        )
-
-                        st.download_button(
-                            "📥 Download My App",
-                            data=html,
-                            file_name=(
-                                app_name.strip().replace(" ", "_") + ".html"
-                            ),
-                            mime="text/html"
-                        )
-
-                        if app_name not in st.session_state.my_apps:
-                            st.session_state.my_apps.append(app_name)
-
+                    if not match:
+                        st.error("AI se poora HTML document nahi mila. Dobara try karein.")
                     else:
-                        st.error("HTML code nahi mila. Dobara try karein.")
-
+                        html = match.group(0).strip()
+                        if "<body" not in html.lower() or "</body>" not in html.lower():
+                            st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
+                        else:
+                            st.session_state.generated_html = html
+                            st.session_state.generated_app_name = app_name.strip()
+                            st.session_state.generated_app_idea = idea.strip()
+                            if app_name.strip() not in st.session_state.my_apps:
+                                st.session_state.my_apps.append(app_name.strip())
+                            st.success("🎉 Aapka App Taiyar Hai!")
             except Exception as e:
-                st.error(f"Error: {e}")
+                st.error(f"App generate karne mein error: {e}")
+
+    # EDIT GENERATED APP
+    if st.session_state.generated_html:
+        st.divider()
+        st.markdown("### ✏️ Edit Your App")
+        edit_request = st.text_area(
+            "App mein kya badalna hai?",
+            placeholder="Example: Login page add karo, button ka colour badlo, sales report feature jodo...",
+            key="appora_edit_request",
+            height=100
+        )
+        if st.button("💾 Apply Changes", key="apply_appora_edit"):
+            if not edit_request.strip():
+                st.warning("Pehle batayein ki app mein kya change karna hai.")
+            else:
+                try:
+                    api_key = st.secrets["GEMINI_API_KEY"]
+                    with st.spinner("APPORA AI aapke changes kar raha hai..."):
+                        client = genai.Client(api_key=api_key)
+                        edit_prompt = f"""
+You are editing an existing web application.
+App name: {st.session_state.generated_app_name}
+Original requirements: {st.session_state.generated_app_idea}
+Requested changes:
+{edit_request}
+
+Current complete HTML:
+{st.session_state.generated_html}
+
+Return the FULL updated HTML document only, from <!DOCTYPE html> through </html>.
+Keep existing working features unless the user explicitly asks to change them.
+Keep all CSS and JavaScript inside this single HTML file.
+Ensure every visible button and form works.
+"""
+                        response = client.models.generate_content(
+                            model="gemini-3.8-flash",
+                            contents=edit_prompt
+                        )
+                        result = (response.text or "").strip()
+                        result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
+                        result = re.sub(r"\s*```\s*$", "", result)
+                        match = re.search(
+                            r"<!DOCTYPE\s+html\b.*?</html\s*>",
+                            result,
+                            re.IGNORECASE | re.DOTALL
+                        )
+                        if not match or "<body" not in match.group(0).lower() or "</body>" not in match.group(0).lower():
+                            st.error("AI ne poora updated HTML nahi diya. Purana app surakshit hai; dobara try karein.")
+                        else:
+                            st.session_state.generated_html = match.group(0).strip()
+                            st.success("Changes apply ho gaye! Neeche preview dekhein.")
+                except Exception as e:
+                    st.error(f"Edit karne mein error: {e}")
+
+        st.markdown("### 👀 App Preview")
+        components.html(
+            st.session_state.generated_html,
+            height=700,
+            scrolling=True
+        )
+        safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", st.session_state.generated_app_name).strip("_") or "APPORA_App"
+        st.download_button(
+            "📥 Download My App",
+            data=st.session_state.generated_html.encode("utf-8"),
+            file_name=f"{safe_name}.html",
+            mime="text/html",
+            key="download_generated_app"
+        )
 
     # MY APPS
     st.divider()
