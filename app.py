@@ -4,6 +4,8 @@ import google.genai as genai
 import streamlit.components.v1 as components
 from supabase import create_client
 import re
+import json
+import uuid
 from datetime import datetime, timezone
 from collections import Counter
 
@@ -27,6 +29,241 @@ try:
 except Exception:
     st.error("Supabase connection nahi ho paaya. Secrets check karein.")
     st.stop()
+
+
+# -------------------------------
+# GENERATED APP CLOUD DATA SUPPORT
+# -------------------------------
+
+def inject_appora_cloud_support(html, appora_app_id):
+    """Attach the public Supabase client and per-user cloud data helpers."""
+    config = json.dumps({
+        "url": st.secrets["SUPABASE_URL"],
+        "key": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+        "appId": appora_app_id
+    })
+
+    support_script = """
+<!-- APPORA CLOUD START -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(() => {
+  const config = __APPORA_CONFIG__;
+  if (!window.supabase || !window.supabase.createClient) {
+    console.error("APPORA cloud library could not load.");
+    document.addEventListener("DOMContentLoaded", () => {
+      const blocked = document.createElement("div");
+      blocked.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#071329;color:#fff;font:16px Arial,sans-serif;text-align:center";
+      blocked.textContent = "APPORA secure login could not load. Please check your internet connection and refresh this app.";
+      document.body.appendChild(blocked);
+    });
+    return;
+  }
+
+  const client = window.supabase.createClient(config.url, config.key, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true
+    }
+  });
+
+  async function requireUser() {
+    const result = await client.auth.getUser();
+    if (result.error) throw result.error;
+    if (!result.data.user) throw new Error("Please log in to save your data.");
+    return result.data.user;
+  }
+
+  window.APPORA = {
+    appId: config.appId,
+    client,
+    auth: {
+      signUp: (email, password) => client.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            account_type: "generated_app_user",
+            appora_app_id: config.appId
+          }
+        }
+      }),
+      signIn: (email, password) => client.auth.signInWithPassword({ email, password }),
+      signOut: () => client.auth.signOut(),
+      getUser: async () => {
+        const result = await client.auth.getUser();
+        if (result.error) throw result.error;
+        return result.data.user;
+      },
+      onChange: (callback) => client.auth.onAuthStateChange(callback)
+    },
+    data: {
+      list: async () => {
+        const user = await requireUser();
+        const result = await client.from("appora_app_data")
+          .select("record_key,record_data,created_at,updated_at")
+          .eq("app_id", config.appId)
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: true });
+        if (result.error) throw result.error;
+        return result.data || [];
+      },
+      save: async (recordKey, recordData) => {
+        const user = await requireUser();
+        if (recordKey === undefined || recordKey === null || String(recordKey) === "") {
+          throw new Error("A record key is required.");
+        }
+        const result = await client.from("appora_app_data").upsert({
+          app_id: config.appId,
+          user_id: user.id,
+          record_key: String(recordKey),
+          record_data: recordData,
+          updated_at: new Date().toISOString()
+        }, { onConflict: "app_id,user_id,record_key" });
+        if (result.error) throw result.error;
+        return true;
+      },
+      remove: async (recordKey) => {
+        const user = await requireUser();
+        const result = await client.from("appora_app_data").delete()
+          .eq("app_id", config.appId)
+          .eq("user_id", user.id)
+          .eq("record_key", String(recordKey));
+        if (result.error) throw result.error;
+        return true;
+      }
+    }
+  };
+
+  // A built-in login gate protects every generated app, even if its AI-created
+  // business interface does not implement its own authentication screen.
+  document.addEventListener("DOMContentLoaded", async () => {
+    const gate = document.createElement("div");
+    gate.id = "appora-auth-gate";
+    gate.innerHTML = `
+      <style>
+        #appora-auth-gate{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(7,15,32,.97);font-family:Arial,sans-serif;box-sizing:border-box}
+        #appora-auth-gate *{box-sizing:border-box}
+        #appora-auth-gate .appora-auth-card{width:min(100%,420px);padding:26px;border-radius:18px;background:#fff;color:#172033;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+        #appora-auth-gate h2{margin:0 0 8px;font-size:25px}
+        #appora-auth-gate p{margin:0 0 18px;color:#5b6475}
+        #appora-auth-gate label{display:block;margin:12px 0 5px;font-weight:600;font-size:14px}
+        #appora-auth-gate input{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font-size:16px}
+        #appora-auth-gate button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;font-size:15px;cursor:pointer}
+        #appora-auth-gate .appora-auth-secondary{background:#0f766e}
+        #appora-auth-gate #appora-auth-status{min-height:22px;margin-top:12px;color:#b45309;font-size:14px}
+        #appora-logout{position:fixed;right:14px;top:14px;z-index:2147483646;border:0;border-radius:999px;padding:10px 14px;background:#172033;color:#fff;font-weight:700;cursor:pointer;display:none}
+      </style>
+      <div class="appora-auth-card">
+        <h2>Login to Your App</h2>
+        <p>Your business data is private to your account.</p>
+        <form id="appora-login-form">
+          <label for="appora-login-email">Email</label>
+          <input id="appora-login-email" type="email" autocomplete="email" required>
+          <label for="appora-login-password">Password</label>
+          <input id="appora-login-password" type="password" autocomplete="current-password" required>
+          <button type="submit">Login</button>
+        </form>
+        <div style="margin-top:20px;font-weight:700">New user? Create an account</div>
+        <form id="appora-signup-form">
+          <label for="appora-signup-email">Email</label>
+          <input id="appora-signup-email" type="email" autocomplete="email" required>
+          <label for="appora-signup-password">Create password</label>
+          <input id="appora-signup-password" type="password" minlength="6" autocomplete="new-password" required>
+          <button class="appora-auth-secondary" type="submit">Create Account</button>
+        </form>
+        <div id="appora-auth-status" role="status" aria-live="polite"></div>
+      </div>`;
+    document.body.appendChild(gate);
+
+    const logout = document.createElement("button");
+    logout.id = "appora-logout";
+    logout.type = "button";
+    logout.textContent = "Log out";
+    document.body.appendChild(logout);
+
+    const status = gate.querySelector("#appora-auth-status");
+    const setSignedIn = (signedIn) => {
+      gate.style.display = signedIn ? "none" : "flex";
+      logout.style.display = signedIn ? "block" : "none";
+    };
+
+    gate.querySelector("#appora-login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.textContent = "Logging in...";
+      const email = gate.querySelector("#appora-login-email").value.trim();
+      const password = gate.querySelector("#appora-login-password").value;
+      try {
+        const result = await window.APPORA.auth.signIn(email, password);
+        status.textContent = result.error ? result.error.message : "Login successful.";
+      } catch (error) {
+        status.textContent = error.message || "Login failed. Please try again.";
+      }
+    });
+
+    gate.querySelector("#appora-signup-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.textContent = "Creating account...";
+      const email = gate.querySelector("#appora-signup-email").value.trim();
+      const password = gate.querySelector("#appora-signup-password").value;
+      try {
+        const result = await window.APPORA.auth.signUp(email, password);
+        if (result.error) {
+          status.textContent = result.error.message;
+        } else if (!result.data.session) {
+          status.textContent = "Account created. Please confirm your email, then log in here.";
+        } else {
+          status.textContent = "Account created successfully.";
+        }
+      } catch (error) {
+        status.textContent = error.message || "Account creation failed. Please try again.";
+      }
+    });
+
+    logout.addEventListener("click", async () => {
+      const result = await window.APPORA.auth.signOut();
+      if (result.error) window.alert(result.error.message);
+    });
+
+    client.auth.onAuthStateChange((_event, session) => {
+      setSignedIn(Boolean(session && session.user));
+    });
+    try {
+      const user = await window.APPORA.auth.getUser();
+      setSignedIn(Boolean(user));
+    } catch (_error) {
+      setSignedIn(false);
+    }
+  });
+})();
+</script>
+<!-- APPORA CLOUD END -->
+""".replace("__APPORA_CONFIG__", config)
+
+    # Replace an older injected block if an existing app is edited again.
+    html = re.sub(
+        r"<!-- APPORA CLOUD START -->.*?<!-- APPORA CLOUD END -->",
+        "",
+        html,
+        flags=re.IGNORECASE | re.DOTALL
+    )
+    if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
+        return re.sub(
+            r"</head\s*>",
+            lambda match: support_script + chr(10) + match.group(0),
+            html,
+            count=1,
+            flags=re.IGNORECASE
+        )
+    return re.sub(
+        r"</body\s*>",
+        lambda match: support_script + chr(10) + match.group(0),
+        html,
+        count=1,
+        flags=re.IGNORECASE
+    )
+
 
 # -------------------------------
 # SESSION STATE
@@ -52,6 +289,9 @@ if "generated_app_idea" not in st.session_state:
 
 if "selected_app_id" not in st.session_state:
     st.session_state.selected_app_id = None
+
+if "selected_appora_app_id" not in st.session_state:
+    st.session_state.selected_appora_app_id = None
 
 # Restore login session
 if st.session_state.access_token and st.session_state.refresh_token:
@@ -356,7 +596,7 @@ else:
         # Load this user's saved apps from Supabase on every app rerun.
         saved_apps_response = (
             supabase.table("user_apps")
-            .select("id,app_name,app_idea,html_content,created_at,updated_at")
+            .select("*")
             .eq("user_id", current_user_id)
             .order("updated_at", desc=True)
             .execute()
@@ -392,6 +632,7 @@ else:
         st.session_state.generated_app_name = ""
         st.session_state.generated_app_idea = ""
         st.session_state.selected_app_id = None
+        st.session_state.selected_appora_app_id = None
 
         st.rerun()
 
@@ -418,6 +659,7 @@ else:
         else:
             try:
                 api_key = st.secrets["GEMINI_API_KEY"]
+                appora_app_id = str(uuid.uuid4())
                 with st.spinner("APPORA AI aapka app bana raha hai..."):
                     client = genai.Client(api_key=api_key)
                     prompt = f"""
@@ -428,15 +670,20 @@ App name: {app_name}
 User requirements:
 {idea}
 
-Rules:
-- Return one complete HTML document only.
-- Include all CSS and JavaScript inside the HTML file.
-- Every visible button and form must have a real working action.
-- Do not use placeholder buttons or unfinished TODO features.
-- Do not rely on local server files or paid services.
-- Use browser localStorage for data that should persist on this device.
-- Make the layout responsive and touch-friendly.
-- Start with <!DOCTYPE html> and end with </html>.
+Unique APPORA app ID: {appora_app_id}
+
+Mandatory APPORA login and cloud-data requirements:
+- A built-in APPORA email/password Login and Sign Up gate is automatically injected into this HTML. Do not create a duplicate login form.
+- The built-in gate blocks access until sign-in and provides a Log out button. Use window.APPORA.auth.getUser() and window.APPORA.auth.onChange(...) to load/refresh the business records after a user signs in.
+- Use the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
+- Do not store passwords, auth tokens, or business records in localStorage. Supabase Auth manages the login session.
+- All business records MUST be loaded from window.APPORA.data.list(), saved with window.APPORA.data.save(recordKey, recordObject), and deleted with window.APPORA.data.remove(recordKey).
+- Use a stable unique recordKey for each item, for example "customer:" + customer.id or "sale:" + sale.id. After create, edit, or delete, update the screen and sync the change to the cloud. Load the records again after login.
+- Handle network and save errors visibly; never tell the user data was saved unless the cloud save succeeded.
+- Never use a service-role key or any secret key. The injected client uses the public publishable key and row-level security.
+- Keep all requested business features, make the layout responsive and touch-friendly, and make every visible button work.
+- Do not use browser localStorage as the source of truth for business data.
+- Return one complete HTML document only, from <!DOCTYPE html> through </html>.
 """
                     response = client.models.generate_content(
                         model="gemini-3.8-flash",
@@ -459,15 +706,17 @@ Rules:
                         else:
                             # Explicitly request the inserted row back from Supabase.
                             # This confirms that the database accepted and returned the saved app.
+                            html = inject_appora_cloud_support(html, appora_app_id)
                             saved_app = (
                                 supabase.table("user_apps")
                                 .insert({
                                     "user_id": current_user_id,
                                     "app_name": app_name.strip(),
                                     "app_idea": idea.strip(),
-                                    "html_content": html
+                                    "html_content": html,
+                                    "appora_app_id": appora_app_id
                                 })
-                                .select("id,app_name,app_idea,html_content,created_at,updated_at")
+                                .select("*")
                                 .execute()
                             )
 
@@ -482,12 +731,13 @@ Rules:
                             st.session_state.generated_app_name = saved_row["app_name"]
                             st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
                             st.session_state.selected_app_id = saved_row["id"]
+                            st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
 
                             # Reload the list from the database so My Apps immediately
                             # reflects the confirmed saved record.
                             refreshed_apps = (
                                 supabase.table("user_apps")
-                                .select("id,app_name,app_idea,html_content,created_at,updated_at")
+                                .select("*")
                                 .eq("user_id", current_user_id)
                                 .order("updated_at", desc=True)
                                 .execute()
@@ -527,6 +777,12 @@ Requested changes:
 Current complete HTML:
 {st.session_state.generated_html}
 
+APPORA cloud app ID: {st.session_state.selected_appora_app_id}
+The generated app uses window.APPORA.auth and window.APPORA.data APIs for secure login and cloud persistence. Preserve these integrations and all existing cloud data operations. If the app does not yet have APPORA login and cloud data integration, add them now using the same API:
+- auth.signUp(email, password), auth.signIn(email, password), auth.signOut(), auth.getUser(), auth.onChange(callback)
+- data.list(), data.save(recordKey, recordObject), data.remove(recordKey)
+Do not use localStorage for business records or credentials.
+
 Return the FULL updated HTML document only, from <!DOCTYPE html> through </html>.
 Keep existing working features unless the user explicitly asks to change them.
 Keep all CSS and JavaScript inside this single HTML file.
@@ -548,6 +804,11 @@ Ensure every visible button and form works.
                             st.error("AI ne poora updated HTML nahi diya. Purana app surakshit hai; dobara try karein.")
                         else:
                             updated_html = match.group(0).strip()
+                            if st.session_state.selected_appora_app_id:
+                                updated_html = inject_appora_cloud_support(
+                                    updated_html,
+                                    st.session_state.selected_appora_app_id
+                                )
                             if st.session_state.selected_app_id:
                                 updated_app = (
                                     supabase.table("user_apps")
@@ -568,7 +829,7 @@ Ensure every visible button and form works.
 
                                 refreshed_apps = (
                                     supabase.table("user_apps")
-                                    .select("id,app_name,app_idea,html_content,created_at,updated_at")
+                                    .select("*")
                                     .eq("user_id", current_user_id)
                                     .order("updated_at", desc=True)
                                     .execute()
@@ -617,6 +878,7 @@ Ensure every visible button and form works.
                         st.session_state.generated_app_name = app["app_name"]
                         st.session_state.generated_app_idea = app.get("app_idea") or ""
                         st.session_state.selected_app_id = app_id
+                        st.session_state.selected_appora_app_id = app.get("appora_app_id")
                         st.rerun()
 
                 with download_col:
@@ -642,6 +904,7 @@ Ensure every visible button and form works.
 
                             if st.session_state.selected_app_id == app_id:
                                 st.session_state.selected_app_id = None
+                                st.session_state.selected_appora_app_id = None
                                 st.session_state.generated_html = ""
                                 st.session_state.generated_app_name = ""
                                 st.session_state.generated_app_idea = ""
