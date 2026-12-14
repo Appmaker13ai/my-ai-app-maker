@@ -674,15 +674,20 @@ Unique APPORA app ID: {appora_app_id}
 
 Mandatory APPORA login and cloud-data requirements:
 - A built-in APPORA email/password Login and Sign Up gate is automatically injected into this HTML. Do not create a duplicate login form.
-- The built-in gate blocks access until sign-in and provides a Log out button. Use window.APPORA.auth.getUser() and window.APPORA.auth.onChange(...) to load/refresh the business records after a user signs in.
-- Use the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
-- Do not store passwords, auth tokens, or business records in localStorage. Supabase Auth manages the login session.
-- All business records MUST be loaded from window.APPORA.data.list(), saved with window.APPORA.data.save(recordKey, recordObject), and deleted with window.APPORA.data.remove(recordKey).
-- Use a stable unique recordKey for each item, for example "customer:" + customer.id or "sale:" + sale.id. After create, edit, or delete, update the screen and sync the change to the cloud. Load the records again after login.
-- Handle network and save errors visibly; never tell the user data was saved unless the cloud save succeeded.
+- The built-in gate blocks access until sign-in and provides a Log out button.
+- Use ONLY the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
+- CRITICAL: implement actual cloud persistence in every create, edit, delete, and page-load path. Merely displaying the built-in login gate is NOT sufficient.
+- On initial page load, wait until window.APPORA.auth.getUser() returns a signed-in user, then call await window.APPORA.data.list() and render the returned records into the UI.
+- Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show cached records.
+- For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a success message. If save fails, show the actual error and do not claim it was saved.
+- For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
+- The data.list() result is an array of rows shaped like { record_key, record_data, created_at, updated_at }. Rebuild the app's business-record state from each row's record_data and preserve row.record_key for future edits/deletes.
+- Do not use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. In-memory state may be used only as a temporary display cache after cloud data is loaded.
+- Do not write business records under unrelated keys or to any other table. Use window.APPORA.data.list(), window.APPORA.data.save(recordKey, recordObject), and window.APPORA.data.remove(recordKey) for ALL business data.
+- Add visible loading, empty, and error states. Handle network and save errors visibly; never tell the user data was saved unless the cloud save succeeded.
+- Keep the generated app's existing business features, make the layout responsive and touch-friendly, and make every visible button work.
 - Never use a service-role key or any secret key. The injected client uses the public publishable key and row-level security.
-- Keep all requested business features, make the layout responsive and touch-friendly, and make every visible button work.
-- Do not use browser localStorage as the source of truth for business data.
+- Before returning HTML, mentally trace and verify each flow: first login -> load list; add -> cloud save; reload -> cloud list; logout -> clear private UI; login again -> load same records; edit -> cloud update; delete -> cloud delete.
 - Return one complete HTML document only, from <!DOCTYPE html> through </html>.
 """
                     response = client.models.generate_content(
