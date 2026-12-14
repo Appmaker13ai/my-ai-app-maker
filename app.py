@@ -438,21 +438,44 @@ Rules:
                         if "<body" not in html.lower() or "</body>" not in html.lower():
                             st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
                         else:
-                            saved_app = supabase.table("user_apps").insert({
-                                "user_id": current_user_id,
-                                "app_name": app_name.strip(),
-                                "app_idea": idea.strip(),
-                                "html_content": html
-                            }).execute()
+                            # Explicitly request the inserted row back from Supabase.
+                            # This confirms that the database accepted and returned the saved app.
+                            saved_app = (
+                                supabase.table("user_apps")
+                                .insert({
+                                    "user_id": current_user_id,
+                                    "app_name": app_name.strip(),
+                                    "app_idea": idea.strip(),
+                                    "html_content": html
+                                })
+                                .select("id,app_name,app_idea,html_content,created_at,updated_at")
+                                .execute()
+                            )
 
                             if not saved_app.data:
-                                raise RuntimeError("App database mein save nahi ho paaya. Dobara try karein.")
+                                raise RuntimeError(
+                                    "Supabase ne app save hone ki confirmation nahi di. "
+                                    "Table permissions aur database connection check karna hoga."
+                                )
 
-                            st.session_state.generated_html = html
-                            st.session_state.generated_app_name = app_name.strip()
-                            st.session_state.generated_app_idea = idea.strip()
-                            st.session_state.selected_app_id = saved_app.data[0]["id"]
-                            st.success("🎉 Aapka App Taiyar Hai aur My Apps mein save ho gaya!")
+                            saved_row = saved_app.data[0]
+                            st.session_state.generated_html = saved_row["html_content"]
+                            st.session_state.generated_app_name = saved_row["app_name"]
+                            st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
+                            st.session_state.selected_app_id = saved_row["id"]
+
+                            # Reload the list from the database so My Apps immediately
+                            # reflects the confirmed saved record.
+                            refreshed_apps = (
+                                supabase.table("user_apps")
+                                .select("id,app_name,app_idea,html_content,created_at,updated_at")
+                                .eq("user_id", current_user_id)
+                                .order("updated_at", desc=True)
+                                .execute()
+                            )
+                            st.session_state.my_apps = refreshed_apps.data or []
+
+                            st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
                             st.rerun()
             except Exception as e:
                 st.error(f"App generate karne mein error: {e}")
@@ -507,14 +530,31 @@ Ensure every visible button and form works.
                         else:
                             updated_html = match.group(0).strip()
                             if st.session_state.selected_app_id:
-                                supabase.table("user_apps").update({
-                                    "html_content": updated_html,
-                                    "updated_at": datetime.now(timezone.utc).isoformat()
-                                }).eq(
-                                    "id", st.session_state.selected_app_id
-                                ).eq(
-                                    "user_id", current_user_id
-                                ).execute()
+                                updated_app = (
+                                    supabase.table("user_apps")
+                                    .update({
+                                        "html_content": updated_html,
+                                        "updated_at": datetime.now(timezone.utc).isoformat()
+                                    })
+                                    .eq("id", st.session_state.selected_app_id)
+                                    .eq("user_id", current_user_id)
+                                    .select("id")
+                                    .execute()
+                                )
+                                if not updated_app.data:
+                                    raise RuntimeError(
+                                        "Badlav screen par hue, lekin latest version database mein save nahi hua. "
+                                        "App ko dobara kholkar check karein."
+                                    )
+
+                                refreshed_apps = (
+                                    supabase.table("user_apps")
+                                    .select("id,app_name,app_idea,html_content,created_at,updated_at")
+                                    .eq("user_id", current_user_id)
+                                    .order("updated_at", desc=True)
+                                    .execute()
+                                )
+                                st.session_state.my_apps = refreshed_apps.data or []
 
                             st.session_state.generated_html = updated_html
                             st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
