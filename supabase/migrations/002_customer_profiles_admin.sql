@@ -68,4 +68,29 @@ to authenticated
 using (auth.uid() = user_id)
 with check (auth.uid() = user_id);
 
+-- Backfill profiles for accounts that already existed before this migration.
+insert into public.customer_profiles (user_id, full_name, email, phone)
+select
+    id,
+    coalesce(raw_user_meta_data ->> 'full_name', ''),
+    coalesce(email, ''),
+    nullif(raw_user_meta_data ->> 'phone', '')
+from auth.users
+on conflict (user_id) do update
+set
+    email = excluded.email,
+    full_name = case
+        when excluded.full_name <> '' then excluded.full_name
+        else public.customer_profiles.full_name
+    end,
+    phone = coalesce(excluded.phone, public.customer_profiles.phone);
+
+-- The admin may read app-owner IDs to calculate per-customer app totals.
+drop policy if exists "APPORA admin can view all customer apps" on public.user_apps;
+create policy "APPORA admin can view all customer apps"
+on public.user_apps
+for select
+to authenticated
+using (public.is_appora_admin());
+
 grant select, update on public.customer_profiles to authenticated;
