@@ -9,7 +9,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public
-as $
+as $appora$
 begin
     if coalesce(new.raw_user_meta_data ->> 'account_type', '') = 'generated_app_user' then
         delete from public.customer_profiles where user_id = new.id;
@@ -34,7 +34,7 @@ begin
 
     return new;
 end;
-$;
+$appora$;
 
 delete from public.customer_profiles cp
 using auth.users au
