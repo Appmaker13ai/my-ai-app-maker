@@ -25,8 +25,8 @@ import android.util.Base64;
 
 public class MainActivity extends Activity {
     private WebView webView;
-    private static final String APP_URL = "https://my-ai-app-maker-grhlsmwp5f5e8qxqwew7xx.streamlit.app/";
-    private static final String APP_HOST = "my-ai-app-maker-grhlsmwp5f5e8qxqwew7xx.streamlit.app";
+    private static final String APP_URL = "https://appora-ai-appmaker.streamlit.app/";
+    private static final String APP_HOST = "appora-ai-appmaker.streamlit.app";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
