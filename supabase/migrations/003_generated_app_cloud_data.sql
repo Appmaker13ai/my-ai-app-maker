@@ -1,6 +1,46 @@
 -- APPORA AI: per-generated-app cloud data with per-login isolation
 -- Run this script in the same Supabase project used by APPORA AI.
 
+
+-- Generated-app end users are separate from APPORA builder customers.
+-- Keep them out of the APPORA customer registration dashboard.
+create or replace function public.sync_customer_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $
+begin
+    if coalesce(new.raw_user_meta_data ->> 'account_type', '') = 'generated_app_user' then
+        delete from public.customer_profiles where user_id = new.id;
+        return new;
+    end if;
+
+    insert into public.customer_profiles (user_id, full_name, email, phone)
+    values (
+        new.id,
+        coalesce(new.raw_user_meta_data ->> 'full_name', ''),
+        coalesce(new.email, ''),
+        nullif(new.raw_user_meta_data ->> 'phone', '')
+    )
+    on conflict (user_id) do update
+    set
+        email = excluded.email,
+        full_name = case
+            when excluded.full_name <> '' then excluded.full_name
+            else public.customer_profiles.full_name
+        end,
+        phone = coalesce(excluded.phone, public.customer_profiles.phone);
+
+    return new;
+end;
+$;
+
+delete from public.customer_profiles cp
+using auth.users au
+where cp.user_id = au.id
+  and coalesce(au.raw_user_meta_data ->> 'account_type', '') = 'generated_app_user';
+
 -- Give every saved APPORA app a stable ID that is embedded in its generated HTML.
 alter table public.user_apps
     add column if not exists appora_app_id uuid;
