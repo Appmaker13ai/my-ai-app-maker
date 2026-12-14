@@ -236,6 +236,21 @@ def inject_appora_cloud_support(html, appora_app_id):
       setSignedIn(false);
     }
   });
+  // Automatically add APPORA AI attribution to every generated app.
+  // Skip insertion when the app already contains this exact branding text.
+  document.addEventListener("DOMContentLoaded", () => {
+    const hasBranding = Array.from(document.querySelectorAll("body *")).some((element) => {
+      return element.children.length === 0 &&
+        /powered by appora ai/i.test(element.textContent || "");
+    });
+    if (hasBranding) return;
+
+    const footer = document.createElement("div");
+    footer.id = "appora-powered-by";
+    footer.textContent = "Powered by APPORA AI";
+    footer.style.cssText = "box-sizing:border-box;width:100%;margin:24px 0 0;padding:14px 12px;text-align:center;color:#8793a8;font:600 12px/1.5 Arial,sans-serif;letter-spacing:.3px;background:transparent;";
+    document.body.appendChild(footer);
+  });
 })();
 </script>
 <!-- APPORA CLOUD END -->
@@ -890,7 +905,14 @@ Ensure every visible button and form works.
 
                 with load_col:
                     if st.button("📂 Open / Edit", key=f"open_saved_app_{app_id}"):
-                        st.session_state.generated_html = app["html_content"]
+                        saved_html = app["html_content"]
+                        saved_appora_id = app.get("appora_app_id")
+                        if saved_appora_id:
+                            saved_html = inject_appora_cloud_support(
+                                saved_html,
+                                saved_appora_id
+                            )
+                        st.session_state.generated_html = saved_html
                         st.session_state.generated_app_name = app["app_name"]
                         st.session_state.generated_app_idea = app.get("app_idea") or ""
                         st.session_state.selected_app_id = app_id
