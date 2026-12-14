@@ -5,6 +5,7 @@ import streamlit.components.v1 as components
 from supabase import create_client
 import re
 from datetime import datetime, timezone
+from collections import Counter
 
 ADMIN_EMAIL = "mahenderdeshwalia@gmail.com"
 
@@ -255,10 +256,22 @@ if not st.session_state.access_token:
 
         st.markdown("### Create Your Account")
 
+        new_name = st.text_input(
+            "Your Name",
+            key="signup_name",
+            placeholder="Enter your name"
+        )
+
         new_email = st.text_input(
             "Your Email Address",
             key="signup_email",
             placeholder="Enter your Gmail"
+        )
+
+        new_phone = st.text_input(
+            "Mobile Number (Optional)",
+            key="signup_phone",
+            placeholder="Enter your mobile number"
         )
 
         new_password = st.text_input(
@@ -275,8 +288,8 @@ if not st.session_state.access_token:
 
         if st.button("Create My Account", key="signup_btn"):
 
-            if not new_email.strip() or not new_password:
-                st.warning("Email aur password bharein.")
+            if not new_name.strip() or not new_email.strip() or not new_password:
+                st.warning("Naam, email aur password bharein.")
 
             elif len(new_password) < 6:
                 st.warning("Password kam se kam 6 characters ka hona chahiye.")
@@ -288,7 +301,13 @@ if not st.session_state.access_token:
                 try:
                     response = supabase.auth.sign_up({
                         "email": new_email.strip(),
-                        "password": new_password
+                        "password": new_password,
+                        "options": {
+                            "data": {
+                                "full_name": new_name.strip(),
+                                "phone": new_phone.strip()
+                            }
+                        }
                     })
 
                     if response.session:
@@ -744,6 +763,53 @@ Ensure every visible button and form works.
 
         st.divider()
 
+        st.markdown("## 🛡️ APPORA Admin Dashboard")
+        st.write("APPORA AI par register hue customers ki details.")
+
+        try:
+            profiles_response = (
+                supabase.table("customer_profiles")
+                .select("user_id,full_name,email,phone,created_at")
+                .order("created_at", desc=True)
+                .execute()
+            )
+            profiles = profiles_response.data or []
+
+            app_owners_response = (
+                supabase.table("user_apps")
+                .select("user_id")
+                .execute()
+            )
+            app_counts = Counter(
+                row["user_id"] for row in (app_owners_response.data or [])
+            )
+
+            total_customers = len(profiles)
+            total_customer_apps = sum(app_counts.values())
+            metric_a, metric_b = st.columns(2)
+            metric_a.metric("Total Registrations", total_customers)
+            metric_b.metric("Apps Created", total_customer_apps)
+
+            if profiles:
+                dashboard_rows = []
+                for profile in profiles:
+                    dashboard_rows.append({
+                        "Name": profile.get("full_name") or "—",
+                        "Email": profile.get("email") or "—",
+                        "Mobile": profile.get("phone") or "Not provided",
+                        "Registration Date": profile.get("created_at") or "—",
+                        "Apps Created": app_counts.get(profile["user_id"], 0)
+                    })
+                st.dataframe(dashboard_rows, use_container_width=True, hide_index=True)
+            else:
+                st.info("Abhi koi customer registration record nahi mila.")
+
+            st.caption("Customer passwords kabhi dashboard mein store ya display nahi kiye jaate.")
+
+        except Exception as e:
+            st.error(f"Admin Dashboard load error: {e}")
+
+        st.divider()
         st.markdown("## 🛡️ APPORA Admin Inbox")
 
         st.write("Customers ke sujhav aur shikayatein yahan dekhein.")
