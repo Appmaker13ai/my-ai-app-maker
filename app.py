@@ -73,7 +73,16 @@ def inject_appora_cloud_support(html, appora_app_id):
     appId: config.appId,
     client,
     auth: {
-      signUp: (email, password) => client.auth.signUp({ email, password }),
+      signUp: (email, password) => client.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            account_type: "generated_app_user",
+            appora_app_id: config.appId
+          }
+        }
+      }),
       signIn: (email, password) => client.auth.signInWithPassword({ email, password }),
       signOut: () => client.auth.signOut(),
       getUser: async () => {
