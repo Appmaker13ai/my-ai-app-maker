@@ -129,6 +129,99 @@ def inject_appora_cloud_support(html, appora_app_id):
       }
     }
   };
+
+  // A built-in login gate protects every generated app, even if its AI-created
+  // business interface does not implement its own authentication screen.
+  document.addEventListener("DOMContentLoaded", async () => {
+    const gate = document.createElement("div");
+    gate.id = "appora-auth-gate";
+    gate.innerHTML = `
+      <style>
+        #appora-auth-gate{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(7,15,32,.97);font-family:Arial,sans-serif;box-sizing:border-box}
+        #appora-auth-gate *{box-sizing:border-box}
+        #appora-auth-gate .appora-auth-card{width:min(100%,420px);padding:26px;border-radius:18px;background:#fff;color:#172033;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+        #appora-auth-gate h2{margin:0 0 8px;font-size:25px}
+        #appora-auth-gate p{margin:0 0 18px;color:#5b6475}
+        #appora-auth-gate label{display:block;margin:12px 0 5px;font-weight:600;font-size:14px}
+        #appora-auth-gate input{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font-size:16px}
+        #appora-auth-gate button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;font-size:15px;cursor:pointer}
+        #appora-auth-gate .appora-auth-secondary{background:#0f766e}
+        #appora-auth-gate #appora-auth-status{min-height:22px;margin-top:12px;color:#b45309;font-size:14px}
+        #appora-logout{position:fixed;right:14px;top:14px;z-index:2147483646;border:0;border-radius:999px;padding:10px 14px;background:#172033;color:#fff;font-weight:700;cursor:pointer;display:none}
+      </style>
+      <div class="appora-auth-card">
+        <h2>Login to Your App</h2>
+        <p>Your business data is private to your account.</p>
+        <form id="appora-login-form">
+          <label for="appora-login-email">Email</label>
+          <input id="appora-login-email" type="email" autocomplete="email" required>
+          <label for="appora-login-password">Password</label>
+          <input id="appora-login-password" type="password" autocomplete="current-password" required>
+          <button type="submit">Login</button>
+        </form>
+        <div style="margin-top:20px;font-weight:700">New user? Create an account</div>
+        <form id="appora-signup-form">
+          <label for="appora-signup-email">Email</label>
+          <input id="appora-signup-email" type="email" autocomplete="email" required>
+          <label for="appora-signup-password">Create password</label>
+          <input id="appora-signup-password" type="password" minlength="6" autocomplete="new-password" required>
+          <button class="appora-auth-secondary" type="submit">Create Account</button>
+        </form>
+        <div id="appora-auth-status" role="status" aria-live="polite"></div>
+      </div>`;
+    document.body.appendChild(gate);
+
+    const logout = document.createElement("button");
+    logout.id = "appora-logout";
+    logout.type = "button";
+    logout.textContent = "Log out";
+    document.body.appendChild(logout);
+
+    const status = gate.querySelector("#appora-auth-status");
+    const setSignedIn = (signedIn) => {
+      gate.style.display = signedIn ? "none" : "flex";
+      logout.style.display = signedIn ? "block" : "none";
+    };
+
+    gate.querySelector("#appora-login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.textContent = "Logging in...";
+      const email = gate.querySelector("#appora-login-email").value.trim();
+      const password = gate.querySelector("#appora-login-password").value;
+      const result = await window.APPORA.auth.signIn(email, password);
+      status.textContent = result.error ? result.error.message : "Login successful.";
+    });
+
+    gate.querySelector("#appora-signup-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.textContent = "Creating account...";
+      const email = gate.querySelector("#appora-signup-email").value.trim();
+      const password = gate.querySelector("#appora-signup-password").value;
+      const result = await window.APPORA.auth.signUp(email, password);
+      if (result.error) {
+        status.textContent = result.error.message;
+      } else if (!result.data.session) {
+        status.textContent = "Account created. Please confirm your email, then log in here.";
+      } else {
+        status.textContent = "Account created successfully.";
+      }
+    });
+
+    logout.addEventListener("click", async () => {
+      const result = await window.APPORA.auth.signOut();
+      if (result.error) window.alert(result.error.message);
+    });
+
+    client.auth.onAuthStateChange((_event, session) => {
+      setSignedIn(Boolean(session && session.user));
+    });
+    try {
+      const user = await window.APPORA.auth.getUser();
+      setSignedIn(Boolean(user));
+    } catch (_error) {
+      setSignedIn(false);
+    }
+  });
 })();
 </script>
 <!-- APPORA CLOUD END -->
@@ -566,11 +659,9 @@ User requirements:
 Unique APPORA app ID: {appora_app_id}
 
 Mandatory APPORA login and cloud-data requirements:
-- Build a polished email/password Sign Up and Login screen for the people who will use this generated business app.
+- A built-in APPORA email/password Login and Sign Up gate is automatically injected into this HTML. Do not create a duplicate login form.
+- The built-in gate blocks access until sign-in and provides a Log out button. Use window.APPORA.auth.getUser() and window.APPORA.auth.onChange(...) to load/refresh the business records after a user signs in.
 - Use the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
-- Sign up with window.APPORA.auth.signUp(email, password); login with window.APPORA.auth.signIn(email, password); logout with window.APPORA.auth.signOut().
-- On page load, check window.APPORA.auth.getUser(). Only show the business app after a user is signed in. Also listen to window.APPORA.auth.onChange(...) so the screen updates after login/logout.
-- If sign-up requires email confirmation and no session is returned, clearly tell the person to confirm their email and then log in.
 - Do not store passwords, auth tokens, or business records in localStorage. Supabase Auth manages the login session.
 - All business records MUST be loaded from window.APPORA.data.list(), saved with window.APPORA.data.save(recordKey, recordObject), and deleted with window.APPORA.data.remove(recordKey).
 - Use a stable unique recordKey for each item, for example "customer:" + customer.id or "sale:" + sale.id. After create, edit, or delete, update the screen and sync the change to the cloud. Load the records again after login.
