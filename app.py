@@ -49,6 +49,9 @@ if "generated_app_name" not in st.session_state:
 if "generated_app_idea" not in st.session_state:
     st.session_state.generated_app_idea = ""
 
+if "selected_app_id" not in st.session_state:
+    st.session_state.selected_app_id = None
+
 # Restore login session
 if st.session_state.access_token and st.session_state.refresh_token:
     try:
@@ -331,8 +334,18 @@ else:
 
         is_admin = current_user_email == ADMIN_EMAIL.lower()
 
+        # Load this user's saved apps from Supabase on every app rerun.
+        saved_apps_response = (
+            supabase.table("user_apps")
+            .select("id,app_name,app_idea,html_content,created_at,updated_at")
+            .eq("user_id", current_user_id)
+            .order("updated_at", desc=True)
+            .execute()
+        )
+        st.session_state.my_apps = saved_apps_response.data or []
+
     except Exception as e:
-        st.error(f"User verification error: {e}")
+        st.error(f"User verification / My Apps loading error: {e}")
         st.stop()
 
     st.markdown("""
@@ -356,6 +369,10 @@ else:
         st.session_state.access_token = None
         st.session_state.refresh_token = None
         st.session_state.my_apps = []
+        st.session_state.generated_html = ""
+        st.session_state.generated_app_name = ""
+        st.session_state.generated_app_idea = ""
+        st.session_state.selected_app_id = None
 
         st.rerun()
 
@@ -421,12 +438,22 @@ Rules:
                         if "<body" not in html.lower() or "</body>" not in html.lower():
                             st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
                         else:
+                            saved_app = supabase.table("user_apps").insert({
+                                "user_id": current_user_id,
+                                "app_name": app_name.strip(),
+                                "app_idea": idea.strip(),
+                                "html_content": html
+                            }).execute()
+
+                            if not saved_app.data:
+                                raise RuntimeError("App database mein save nahi ho paaya. Dobara try karein.")
+
                             st.session_state.generated_html = html
                             st.session_state.generated_app_name = app_name.strip()
                             st.session_state.generated_app_idea = idea.strip()
-                            if app_name.strip() not in st.session_state.my_apps:
-                                st.session_state.my_apps.append(app_name.strip())
-                            st.success("🎉 Aapka App Taiyar Hai!")
+                            st.session_state.selected_app_id = saved_app.data[0]["id"]
+                            st.success("🎉 Aapka App Taiyar Hai aur My Apps mein save ho gaya!")
+                            st.rerun()
             except Exception as e:
                 st.error(f"App generate karne mein error: {e}")
 
@@ -478,8 +505,20 @@ Ensure every visible button and form works.
                         if not match or "<body" not in match.group(0).lower() or "</body>" not in match.group(0).lower():
                             st.error("AI ne poora updated HTML nahi diya. Purana app surakshit hai; dobara try karein.")
                         else:
-                            st.session_state.generated_html = match.group(0).strip()
-                            st.success("Changes apply ho gaye! Neeche preview dekhein.")
+                            updated_html = match.group(0).strip()
+                            if st.session_state.selected_app_id:
+                                supabase.table("user_apps").update({
+                                    "html_content": updated_html,
+                                    "updated_at": datetime.now(timezone.utc).isoformat()
+                                }).eq(
+                                    "id", st.session_state.selected_app_id
+                                ).eq(
+                                    "user_id", current_user_id
+                                ).execute()
+
+                            st.session_state.generated_html = updated_html
+                            st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
+                            st.rerun()
                 except Exception as e:
                     st.error(f"Edit karne mein error: {e}")
 
@@ -506,7 +545,52 @@ Ensure every visible button and form works.
     if st.session_state.my_apps:
 
         for app in st.session_state.my_apps:
-            st.write("✅", app)
+            app_id = app["id"]
+            with st.container(border=True):
+                st.markdown(f"**📱 {app['app_name']}**")
+                st.caption(f"Last updated: {app.get('updated_at', '')}")
+
+                load_col, download_col, delete_col = st.columns(3)
+
+                with load_col:
+                    if st.button("📂 Open / Edit", key=f"open_saved_app_{app_id}"):
+                        st.session_state.generated_html = app["html_content"]
+                        st.session_state.generated_app_name = app["app_name"]
+                        st.session_state.generated_app_idea = app.get("app_idea") or ""
+                        st.session_state.selected_app_id = app_id
+                        st.rerun()
+
+                with download_col:
+                    safe_saved_name = re.sub(
+                        r"[^A-Za-z0-9_-]+", "_", app["app_name"]
+                    ).strip("_") or "APPORA_App"
+                    st.download_button(
+                        "📥 Download",
+                        data=app["html_content"].encode("utf-8"),
+                        file_name=f"{safe_saved_name}.html",
+                        mime="text/html",
+                        key=f"download_saved_app_{app_id}"
+                    )
+
+                with delete_col:
+                    if st.button("🗑️ Delete", key=f"delete_saved_app_{app_id}"):
+                        try:
+                            supabase.table("user_apps").delete().eq(
+                                "id", app_id
+                            ).eq(
+                                "user_id", current_user_id
+                            ).execute()
+
+                            if st.session_state.selected_app_id == app_id:
+                                st.session_state.selected_app_id = None
+                                st.session_state.generated_html = ""
+                                st.session_state.generated_app_name = ""
+                                st.session_state.generated_app_idea = ""
+
+                            st.success("App delete ho gaya.")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"App delete error: {e}")
 
     else:
         st.info("Abhi aapne koi app generate nahi kiya.")
