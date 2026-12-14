@@ -31,3 +31,5 @@ jobs:
           name: APPORA-AI-debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# Rebuild APK after the APPORA AI website update.
