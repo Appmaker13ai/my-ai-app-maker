@@ -34,11 +34,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          response="$(curl --fail-with-body --silent --show-error \
-            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/claim-customer-apk-build" \
-            -H "Content-Type: application/json" \
-            -H "x-github-token: ${GH_TOKEN}" \
-            -H "x-github-run-id: ${RUN_ID}" \
+          response="$(curl --fail-with-body --silent --show-error \\
+            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/claim-customer-apk-build" \\
+            -H "Content-Type: application/json" \\
+            -H "x-github-token: ${GH_TOKEN}" \\
+            -H "x-github-run-id: ${RUN_ID}" \\
             --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id}')")"
           echo "$response" > "$RUNNER_TEMP/customer-apk-job.json"
           echo "app_name=$(jq -r '.app_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
@@ -51,7 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p customer-android/app/src/main/assets
-          curl --fail-with-body --silent --show-error "$HTML_URL" \
+          curl --fail-with-body --silent --show-error "$HTML_URL" \\
             -o customer-android/app/src/main/assets/index.html
           test -s customer-android/app/src/main/assets/index.html
 
@@ -75,6 +75,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -98,11 +100,11 @@ jobs:
           set -euo pipefail
           apk="customer-android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$apk"
-          curl --fail-with-body --silent --show-error \
-            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/complete-customer-apk-build" \
-            -H "x-github-token: ${GH_TOKEN}" \
-            -H "x-github-run-id: ${RUN_ID}" \
-            -F "job_id=${JOB_ID}" \
+          curl --fail-with-body --silent --show-error \\
+            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/complete-customer-apk-build" \\
+            -H "x-github-token: ${GH_TOKEN}" \\
+            -H "x-github-run-id: ${RUN_ID}" \\
+            -F "job_id=${JOB_ID}" \\
             -F "apk=@${apk};type=application/vnd.android.package-archive"
 
       - name: Mark customer APK build failed
@@ -112,11 +114,11 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl --silent --show-error \
-            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/fail-customer-apk-build" \
-            -H "Content-Type: application/json" \
-            -H "x-github-token: ${GH_TOKEN}" \
-            -H "x-github-run-id: ${RUN_ID}" \
+          curl --silent --show-error \\
+            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/fail-customer-apk-build" \\
+            -H "Content-Type: application/json" \\
+            -H "x-github-token: ${GH_TOKEN}" \\
+            -H "x-github-run-id: ${RUN_ID}" \\
             --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id}')" || true
 
       - name: Upload internal validation artifact
