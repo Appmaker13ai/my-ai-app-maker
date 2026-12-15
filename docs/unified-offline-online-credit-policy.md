@@ -1,6 +1,6 @@
 # APPORA AI: Unified Offline + Online and Credits Policy
 
-**Status:** Approved product policy; implementation foundation only. This document does not mean billing, credit enforcement, or offline sync is live.
+**Status:** Approved product policy; implementation is in a feature branch and is not live on the public site. The local-first runtime and private credit-ledger migration are foundations only; billing and credit enforcement are not yet live.
 
 ## 1. One product, one policy
 
@@ -120,3 +120,22 @@ Do not invent these rules in code. Keep live payment activation disabled until t
 - HTML and APK versions behave the same.
 - Expiry, zero balance, failed payment, retry, sign-out/sign-in, and shared-device scenarios pass without data loss or cross-account leakage.
 - No production payment is enabled until all metering, expiry, refund, and pricing-margin decisions are approved.
+
+## 7. Current feature-branch implementation status
+
+The current feature branch adds the first runtime and database foundations:
+
+- Generated-app data writes now commit to account-scoped IndexedDB first, then queue a retryable cloud upsert/delete.
+- The existing `window.APPORA.data.list/save/remove` API is retained so generated app interfaces do not need a separate Offline/Online edition.
+- A cached Supabase session can identify the previously signed-in account while offline; online cloud synchronization still verifies the user with Supabase Auth.
+- Pending sync count and a manual sync method are exposed through `window.APPORA.status()` and `window.APPORA.sync()`.
+- New generated and edited app prompts are updated to use the same local-first API.
+- Migration 006 defines a private credit-grant/ledger foundation and atomic server-only grant/debit RPCs. It has not been applied to the live database, and no payment webhook or customer-facing wallet endpoint has been deployed.
+
+### Known limits before public release
+
+- The first successful load and sign-in still require internet access. The current Supabase JavaScript library is loaded from a CDN; a fully self-contained offline HTML package / offline cold-start path still needs a bundled client and dedicated tests.
+- Existing saved apps are cloud-first until customers open/save an upgraded version generated with the new runtime. Existing cloud rows are not automatically copied to devices by this branch.
+- The current sync layer is not yet credit-gated. It must not be represented as the final paid Online entitlement system until server-side entitlement checks and approved per-action credit costs are connected.
+- The current cloud merge strategy protects pending local writes but does not yet implement full multi-device conflict resolution, tombstone retention, or an explicit account-switch/export experience.
+- The migration and IndexedDB runtime require integration tests against a disposable Supabase environment and real HTML + Android WebView devices before merge/deployment.
