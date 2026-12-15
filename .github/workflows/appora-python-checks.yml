@@ -5,6 +5,7 @@ on:
     branches:
       - feature/html-preview-edit-fix
       - feature/unified-offline-online-credit-foundation
+      - staging/appora-staging
   pull_request:
     branches:
       - main
