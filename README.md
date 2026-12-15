@@ -2,7 +2,7 @@
 
 **APPORA AI** is an AI-powered app maker that helps small businesses, shop owners, service providers, and creators build mobile-friendly apps from simple text instructions—without needing to write code.
 
-🌐 **Try APPORA AI:** https://appora-ai-appmaker.streamlit.app/
+🌐 **Try APPORA AI:** https://apporaai.streamlit.app/
 
 ## What you can build with APPORA AI
 
@@ -24,7 +24,7 @@ APPORA AI is being developed with a focus on practical tools for Indian small bu
 
 APPORA AI – AI App Maker is built to make app creation more accessible. Describe the app you want, use the generated result as a starting point, and continue improving it for your business needs.
 
-**Website:** https://appora-ai-appmaker.streamlit.app/  
+**Website:** https://apporaai.streamlit.app/  
 **Source code:** https://github.com/apporaai/appora-ai
 
 ---
