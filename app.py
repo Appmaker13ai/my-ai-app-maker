@@ -1154,6 +1154,39 @@ Ensure every visible button and form works.
                 st.markdown(f"**📱 {app['app_name']}**")
                 st.caption(f"Last updated: {app.get('updated_at', '')}")
 
+                with st.expander("🎨 App Icon / Logo", expanded=False):
+                    st.caption("Apni app ka PNG/JPG/WebP logo upload karein. Upload na karne par app ke naam aur kaam ke hisaab se automatic icon banega.")
+                    icon_file = st.file_uploader(
+                        "Upload app logo",
+                        type=["png", "jpg", "jpeg", "webp"],
+                        key=f"customer_app_icon_{app_id}",
+                        help="Square image behtar rahegi. Maximum 5 MB."
+                    )
+                    if icon_file is not None:
+                        icon_bytes = icon_file.getvalue()
+                        if len(icon_bytes) > 5 * 1024 * 1024:
+                            st.error("Logo 5 MB se chhota hona chahiye.")
+                        else:
+                            try:
+                                icon_ext = "png" if icon_file.type == "image/png" else ("webp" if icon_file.type == "image/webp" else "jpg")
+                                icon_path = f"{current_user_id}/{app_id}/launcher-icon.{icon_ext}"
+                                with st.spinner("App logo save ho raha hai..."):
+                                    supabase.storage.from_("customer-apps").upload(
+                                        icon_path,
+                                        icon_bytes,
+                                        file_options={"content-type": icon_file.type, "upsert": "true"}
+                                    )
+                                    supabase.table("user_apps").update({
+                                        "icon_storage_path": icon_path,
+                                        "updated_at": datetime.now(timezone.utc).isoformat()
+                                    }).eq("id", app_id).eq("user_id", current_user_id).execute()
+                                st.success("Logo save ho gaya. Agli APK build mein yahi icon aayega.")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Logo save nahi ho paya: {e}")
+                    elif app.get("icon_storage_path"):
+                        st.caption("Custom logo saved hai. Nayi APK banate waqt use hoga.")
+
                 load_col, download_col, apk_col, delete_col = st.columns(4)
 
                 with load_col:
