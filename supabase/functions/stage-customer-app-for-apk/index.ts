@@ -98,7 +98,7 @@ Deno.serve(async (req: Request) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          ref: "feature/customer-app-apk",
+          ref: "main",
           inputs: { job_id: job.id },
         }),
       },
