@@ -18,7 +18,8 @@ required_contract = [
     'save: async (recordKey, recordData)',
     'remove: async (recordKey)',
     'getSession()',
-    'window.APPORA.status',
+    'status: async () =>',
+    'sync: async () =>',
 ]
 for item in required_contract:
     assert item in source or item in javascript, f'Missing offline-first contract: {item}'
