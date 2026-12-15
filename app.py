@@ -1073,9 +1073,17 @@ Ensure every visible button and form works.
                     safe_saved_name = re.sub(
                         r"[^A-Za-z0-9_-]+", "_", app["app_name"]
                     ).strip("_") or "APPORA_App"
+                    download_html = app["html_content"]
+                    saved_appora_id = app.get("appora_app_id")
+                    if saved_appora_id:
+                        download_html = inject_appora_cloud_support(
+                            download_html,
+                            saved_appora_id,
+                            app.get("app_name") or "Your App"
+                        )
                     st.download_button(
                         "📥 Download",
-                        data=app["html_content"].encode("utf-8"),
+                        data=download_html.encode("utf-8"),
                         file_name=f"{safe_saved_name}.html",
                         mime="text/html",
                         key=f"download_saved_app_{app_id}"
