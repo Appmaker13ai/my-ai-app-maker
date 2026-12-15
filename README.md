@@ -1,6 +1,33 @@
-# my-ai-app-maker
-AI App Maker – Create custom mobile-friendly apps using AI from simple text instructions.
+# APPORA AI – AI App Builder for Small Businesses in India
 
+**APPORA AI** is an AI-powered app maker that helps small businesses, shop owners, service providers, and creators build mobile-friendly apps from simple text instructions—without needing to write code.
+
+🌐 **Try APPORA AI:** https://appora-ai-appmaker.streamlit.app/
+
+## What you can build with APPORA AI
+
+- Business apps for shops and local services
+- Mobile-friendly app interfaces generated from an idea or prompt
+- Apps with online, account-based cloud data support
+- Branded Android APK builds for supported customer apps
+
+APPORA AI is being developed with a focus on practical tools for Indian small businesses, including shops, bookings, orders, and customer-facing services. Feature availability can vary by app and release; see the product itself for current capabilities.
+
+## Who is APPORA AI for?
+
+- Small shop and business owners
+- Local service providers
+- Creators and entrepreneurs
+- People who want to turn an app idea into a working mobile-friendly app
+
+## About this project
+
+APPORA AI – AI App Maker is built to make app creation more accessible. Describe the app you want, use the generated result as a starting point, and continue improving it for your business needs.
+
+**Website:** https://appora-ai-appmaker.streamlit.app/  
+**Source code:** https://github.com/apporaai/appora-ai
+
+---
 
 ## Public Product Roadmap
 
