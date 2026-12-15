@@ -1,0 +1,59 @@
+name: Customer APK icon validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "customer-android/**"
+      - ".github/workflows/customer-apk-icon-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-icon-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate fallback customer icon
+        env:
+          APP_NAME: "Demo Kirana"
+          APP_IDEA: "Kirana store sales stock and customer records"
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pillow
+          mkdir -p customer-android/app/src/main/assets
+          printf '<!doctype html><html><body>Icon validation</body></html>' > customer-android/app/src/main/assets/index.html
+          python customer-android/generate_launcher_icons.py
+          test -s customer-android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+          test -s customer-android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build validation APK
+        run: |
+          set -euo pipefail
+          cd customer-android
+          gradle --no-daemon assembleDebug -PAPP_PACKAGE="com.appora.iconvalidation"
