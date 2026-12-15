@@ -603,9 +603,9 @@ if not st.session_state.access_token:
 
             with st.form("complete_password_reset_form"):
                 reset_code = st.text_input(
-                    "6-digit email code",
-                    max_chars=6,
-                    placeholder="Enter code from email"
+                    "8-digit email code",
+                    max_chars=8,
+                    placeholder="Enter 8-digit code from email"
                 )
                 reset_new_password = st.text_input(
                     "New Password",
