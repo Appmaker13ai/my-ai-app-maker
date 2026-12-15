@@ -497,8 +497,6 @@ def render_public_roadmap():
                 st.caption(f"Last updated: {str(item['updated_at'])[:10]}")
 
 
-render_public_roadmap()
-
 # -------------------------------
 # LOGIN AND SIGNUP
 # -------------------------------
@@ -650,6 +648,9 @@ if not st.session_state.access_token:
 
                 except Exception as e:
                     st.error(f"Signup error: {e}")
+
+    # Keep the public roadmap below the login/signup panel for visitors.
+    render_public_roadmap()
 
 # -------------------------------
 # CUSTOMER DASHBOARD
