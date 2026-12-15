@@ -37,7 +37,7 @@ Deno.serve(async (req: Request) => {
     if (
       run.repository?.full_name !== "apporaai/appora-ai" ||
       run.event !== "workflow_dispatch" ||
-      run.head_branch !== "feature/customer-app-apk" ||
+      run.head_branch !== "main" ||
       run.path !== ".github/workflows/customer-apk-build.yml"
     ) {
       return json({ error: "Untrusted workflow run" }, 403);
@@ -66,11 +66,19 @@ Deno.serve(async (req: Request) => {
 
     const { data: app, error: appError } = await admin
       .from("user_apps")
-      .select("app_name")
+      .select("app_name,app_idea,icon_storage_path")
       .eq("id", job.app_id)
       .eq("user_id", job.user_id)
       .maybeSingle();
     if (appError || !app) return json({ error: "App ownership validation failed" }, 404);
+
+    let iconUrl = "";
+    if (app.icon_storage_path) {
+      const { data: iconSigned, error: iconSignError } = await admin.storage
+        .from("customer-apps")
+        .createSignedUrl(app.icon_storage_path, 900);
+      if (!iconSignError && iconSigned?.signedUrl) iconUrl = iconSigned.signedUrl;
+    }
 
     const { data: signed, error: signError } = await admin.storage
       .from("customer-apps")
@@ -92,6 +100,8 @@ Deno.serve(async (req: Request) => {
       job_id: job.id,
       app_id: job.app_id,
       app_name: safeName,
+      app_idea: String(app.app_idea || "").slice(0, 2000),
+      icon_url: iconUrl,
       package_name: `com.appora.customer.a${packageSuffix}`,
       html_url: signed.signedUrl,
       expires_in_seconds: 900,
