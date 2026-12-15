@@ -35,7 +35,7 @@ finally:
 print('APPORA offline-first runtime JavaScript syntax and contract checks passed.')
 # Gemini usage metering contract: measurement only, never credit debit.
 assert 'def record_gemini_usage(response, user_id, operation_type, appora_app_id=None):' in source
-assert 'response.usage_metadata' in source
+assert 'getattr(response, "usage_metadata", None)' in source
 assert '"prompt_tokens"' in source
 assert '"output_tokens"' in source
 assert '"thinking_tokens"' in source
