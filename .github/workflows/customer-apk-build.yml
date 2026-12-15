@@ -24,7 +24,7 @@ jobs:
       - name: Checkout customer APK template
         uses: actions/checkout@v4
         with:
-          ref: feature/customer-app-apk
+          ref: main
 
       - name: Claim build job securely
         id: claim
