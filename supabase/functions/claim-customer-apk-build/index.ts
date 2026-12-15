@@ -72,7 +72,15 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
     if (appError || !app) return json({ error: "App ownership validation failed" }, 404);
 
-    let iconUrl = "";\n    if (app.icon_storage_path) {\n      const { data: iconSigned, error: iconSignError } = await admin.storage\n        .from("customer-apps")\n        .createSignedUrl(app.icon_storage_path, 900);\n      if (!iconSignError && iconSigned?.signedUrl) iconUrl = iconSigned.signedUrl;\n    }\n\n    const { data: signed, error: signError } = await admin.storage
+    let iconUrl = "";
+    if (app.icon_storage_path) {
+      const { data: iconSigned, error: iconSignError } = await admin.storage
+        .from("customer-apps")
+        .createSignedUrl(app.icon_storage_path, 900);
+      if (!iconSignError && iconSigned?.signedUrl) iconUrl = iconSigned.signedUrl;
+    }
+
+    const { data: signed, error: signError } = await admin.storage
       .from("customer-apps")
       .createSignedUrl(job.storage_path, 900);
     if (signError || !signed?.signedUrl) return json({ error: "Unable to access staged app" }, 500);
