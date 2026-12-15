@@ -6,6 +6,7 @@ from supabase import create_client
 import re
 import json
 import uuid
+import requests
 from datetime import datetime, timezone
 from collections import Counter
 
@@ -29,6 +30,27 @@ try:
 except Exception:
     st.error("Supabase connection nahi ho paaya. Secrets check karein.")
     st.stop()
+
+
+def call_customer_apk_function(function_name, payload):
+    """Call an authenticated APPORA customer APK Edge Function."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/{function_name}",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {st.session_state.access_token}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=45,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok:
+        raise RuntimeError(result.get("error") or f"APK service error ({response.status_code})")
+    return result
 
 
 # -------------------------------
@@ -1132,7 +1154,7 @@ Ensure every visible button and form works.
                 st.markdown(f"**📱 {app['app_name']}**")
                 st.caption(f"Last updated: {app.get('updated_at', '')}")
 
-                load_col, download_col, delete_col = st.columns(3)
+                load_col, download_col, apk_col, delete_col = st.columns(4)
 
                 with load_col:
                     if st.button("📂 Open / Edit", key=f"open_saved_app_{app_id}"):
@@ -1170,6 +1192,43 @@ Ensure every visible button and form works.
                         mime="text/html",
                         key=f"download_saved_app_{app_id}"
                     )
+
+                with apk_col:
+                    if st.button("📦 Build APK", key=f"build_customer_apk_{app_id}"):
+                        try:
+                            with st.spinner("Aapki app ki APK build request bhej rahe hain..."):
+                                build_result = call_customer_apk_function(
+                                    "stage-customer-app-for-apk",
+                                    {"app_id": app_id}
+                                )
+                            st.session_state.setdefault("customer_apk_jobs", {})[app_id] = build_result["job_id"]
+                            st.session_state.setdefault("customer_apk_downloads", {}).pop(app_id, None)
+                            st.success("APK build request bhej di gayi hai. Thodi der baad status check karein.")
+                        except Exception as e:
+                            st.error(f"APK request error: {e}")
+
+                    job_id = st.session_state.get("customer_apk_jobs", {}).get(app_id)
+                    if job_id:
+                        if st.button("🔄 Check APK", key=f"check_customer_apk_{app_id}"):
+                            try:
+                                status_result = call_customer_apk_function(
+                                    "get-customer-apk-status",
+                                    {"job_id": job_id}
+                                )
+                                if status_result.get("status") == "completed":
+                                    st.session_state.setdefault("customer_apk_downloads", {})[app_id] = status_result["download_url"]
+                                    st.success("APK taiyar hai! Neeche Download APK link kholen.")
+                                elif status_result.get("status") == "failed":
+                                    st.error("APK build fail ho gaya. Dobara Build APK dabayein.")
+                                    st.session_state.setdefault("customer_apk_jobs", {}).pop(app_id, None)
+                                else:
+                                    st.info(f"APK status: {status_result.get('status', 'queued')}. Thodi der baad phir check karein.")
+                            except Exception as e:
+                                st.error(f"APK status error: {e}")
+
+                        download_url = st.session_state.get("customer_apk_downloads", {}).get(app_id)
+                        if download_url:
+                            st.markdown(f"[📥 Download APK]({download_url})")
 
                 with delete_col:
                     if st.button("🗑️ Delete", key=f"delete_saved_app_{app_id}"):
