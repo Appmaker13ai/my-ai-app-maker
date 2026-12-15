@@ -51,3 +51,48 @@ create policy "APPORA admins can delete roadmap items"
 
 grant select on public.product_roadmap to anon, authenticated;
 grant insert, update, delete on public.product_roadmap to authenticated;
+
+-- Seed only capabilities already present in the current APPORA codebase.
+-- The admin can edit statuses and publish/unpublish these entries after verification.
+insert into public.product_roadmap
+    (title, description, category, status, release_notes, sort_order, is_published)
+select seed.title, seed.description, seed.category, seed.status, seed.release_notes,
+       seed.sort_order, true
+from (values
+    ('Prompt-based HTML App Generation',
+     'Create mobile-friendly HTML apps by describing your idea in a text prompt.',
+     'App Generation', 'Live',
+     'Available in the current APPORA AI app generator.', 10),
+    ('APPORA Android APK',
+     'Download and use the APPORA AI Android application.',
+     'Android App', 'Live',
+     'The APPORA Android APK has been built and is available for download.', 20),
+    ('My Apps: Save, Open and Download',
+     'Keep generated apps in your account, reopen them, edit them and download their HTML files.',
+     'Workspace', 'Live',
+     'Available in the current customer dashboard.', 30),
+    ('Generated App Login and Cloud Data',
+     'Provide generated apps with account sign-in and per-user cloud data storage.',
+     'Backend', 'In Development',
+     'The integration and database migration are present in the codebase; deployment and end-to-end verification are still required.', 40),
+    ('Automatic Backend and Database Setup',
+     'Generate app-specific backend structures and database schemas from the customer prompt.',
+     'Full-Stack Builder', 'Planned',
+     'Planned capability; not currently offered as automatic per-app provisioning.', 50),
+    ('One-Click App Publishing and Hosting',
+     'Publish generated apps to a public URL and manage updates from the customer dashboard.',
+     'Publishing', 'Planned',
+     'Planned capability; generated HTML download is available today.', 60),
+    ('Payment Gateway Integrations',
+     'Connect payment providers so customers can accept payments inside the apps they build.',
+     'Integrations', 'Planned',
+     'Planned capability; payment processing is not represented as live.', 70),
+    ('Offline-First Apps with Automatic Sync',
+     'Build apps that continue working offline and securely sync data when connectivity returns.',
+     'App Architecture', 'Future',
+     'Future capability; offline-first generation and sync are not yet verified.', 80)
+) as seed(title, description, category, status, release_notes, sort_order)
+where not exists (
+    select 1 from public.product_roadmap existing
+    where existing.title = seed.title
+);
