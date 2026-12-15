@@ -1162,7 +1162,7 @@ Ensure every visible button and form works.
                         key=f"customer_app_icon_{app_id}",
                         help="Square image behtar rahegi. Maximum 5 MB."
                     )
-                    if icon_file is not None:
+                    if icon_file is not None and st.button("💾 Save Logo", key=f"save_customer_app_icon_{app_id}"):
                         icon_bytes = icon_file.getvalue()
                         if len(icon_bytes) > 5 * 1024 * 1024:
                             st.error("Logo 5 MB se chhota hona chahiye.")
@@ -1181,7 +1181,6 @@ Ensure every visible button and form works.
                                         "updated_at": datetime.now(timezone.utc).isoformat()
                                     }).eq("id", app_id).eq("user_id", current_user_id).execute()
                                 st.success("Logo save ho gaya. Agli APK build mein yahi icon aayega.")
-                                st.rerun()
                             except Exception as e:
                                 st.error(f"Logo save nahi ho paya: {e}")
                     elif app.get("icon_storage_path"):
