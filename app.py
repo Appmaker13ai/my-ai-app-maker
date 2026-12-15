@@ -447,6 +447,58 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
+
+# -------------------------------
+# PUBLIC PRODUCT ROADMAP
+# -------------------------------
+
+def render_public_roadmap():
+    st.divider()
+    st.markdown("## 🗺️ APPORA AI Product Roadmap")
+    st.caption("Dekhein kaun-si capabilities abhi available hain aur kin par kaam chal raha hai.")
+
+    status_styles = {
+        "Live": "🟢",
+        "In Development": "🟠",
+        "Planned": "🔵",
+        "Future": "⚪"
+    }
+
+    try:
+        roadmap_response = (
+            supabase.table("product_roadmap")
+            .select("id,title,description,category,status,release_notes,updated_at,sort_order")
+            .eq("is_published", True)
+            .order("sort_order")
+            .order("updated_at", desc=True)
+            .execute()
+        )
+        roadmap_items = roadmap_response.data or []
+    except Exception:
+        st.info("Public roadmap jald available hoga. Team is section ko configure kar rahi hai.")
+        return
+
+    if not roadmap_items:
+        st.info("APPORA AI ke naye feature updates yahan publish honge.")
+        return
+
+    for item in roadmap_items:
+        status = item.get("status") or "Planned"
+        with st.container(border=True):
+            st.markdown(f"### {status_styles.get(status, '🔹')} {item.get('title') or 'Untitled feature'}")
+            meta = " • ".join(part for part in [item.get("category"), status] if part)
+            st.caption(meta)
+            if item.get("description"):
+                st.write(item["description"])
+            if item.get("release_notes"):
+                with st.expander("Update details"):
+                    st.write(item["release_notes"])
+            if item.get("updated_at"):
+                st.caption(f"Last updated: {str(item['updated_at'])[:10]}")
+
+
+render_public_roadmap()
+
 # -------------------------------
 # LOGIN AND SIGNUP
 # -------------------------------
@@ -1066,6 +1118,108 @@ Ensure every visible button and form works.
 
         st.markdown("## 🛡️ APPORA Admin Dashboard")
         st.write("APPORA AI par register hue customers ki details.")
+
+
+        # -------------------------------
+        # PUBLIC ROADMAP MANAGEMENT
+        # -------------------------------
+        st.divider()
+        with st.expander("🗺️ Manage Public Roadmap", expanded=True):
+            st.write("Yahan se website aur customer dashboard par dikhne wale feature updates manage karein.")
+            st.warning("Kisi feature ko Live tabhi karein jab woh customers ke liye sach mein implemented aur tested ho.")
+
+            with st.form("roadmap_create_form", clear_on_submit=True):
+                st.markdown("### Add Roadmap Feature")
+                new_title = st.text_input("Feature name", key="roadmap_new_title")
+                new_description = st.text_area("Short description", key="roadmap_new_description")
+                new_category = st.text_input("Category", value="App Builder", key="roadmap_new_category")
+                new_status = st.selectbox(
+                    "Status",
+                    ["In Development", "Planned", "Future", "Live"],
+                    key="roadmap_new_status"
+                )
+                new_release_notes = st.text_area("Update details (optional)", key="roadmap_new_notes")
+                new_sort_order = st.number_input("Display order (lower appears first)", min_value=0, max_value=10000, value=100, step=10, key="roadmap_new_order")
+                new_is_published = st.checkbox("Publish publicly", value=False, key="roadmap_new_published")
+                create_roadmap_item = st.form_submit_button("➕ Add Roadmap Feature")
+
+            if create_roadmap_item:
+                if not new_title.strip() or not new_description.strip():
+                    st.warning("Feature name aur short description dono zaroori hain.")
+                else:
+                    try:
+                        supabase.table("product_roadmap").insert({
+                            "title": new_title.strip(),
+                            "description": new_description.strip(),
+                            "category": new_category.strip() or "General",
+                            "status": new_status,
+                            "release_notes": new_release_notes.strip(),
+                            "sort_order": int(new_sort_order),
+                            "is_published": bool(new_is_published),
+                            "updated_at": datetime.now(timezone.utc).isoformat()
+                        }).execute()
+                        st.success("Roadmap feature save ho gaya.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Roadmap save nahi hua. Pehle migration 004 apply karein. Details: {e}")
+
+            try:
+                admin_roadmap_response = (
+                    supabase.table("product_roadmap")
+                    .select("*")
+                    .order("sort_order")
+                    .order("updated_at", desc=True)
+                    .execute()
+                )
+                admin_roadmap_items = admin_roadmap_response.data or []
+
+                if not admin_roadmap_items:
+                    st.info("Abhi roadmap mein koi feature add nahi hua.")
+                for roadmap_item in admin_roadmap_items:
+                    item_id = roadmap_item["id"]
+                    with st.container(border=True):
+                        st.markdown(f"**{roadmap_item.get('title', 'Untitled')}**")
+                        with st.form(f"roadmap_edit_form_{item_id}"):
+                            edit_title = st.text_input("Feature name", value=roadmap_item.get("title") or "", key=f"roadmap_title_{item_id}")
+                            edit_description = st.text_area("Description", value=roadmap_item.get("description") or "", key=f"roadmap_description_{item_id}")
+                            edit_category = st.text_input("Category", value=roadmap_item.get("category") or "General", key=f"roadmap_category_{item_id}")
+                            status_values = ["Live", "In Development", "Planned", "Future"]
+                            current_status = roadmap_item.get("status") or "Planned"
+                            if current_status not in status_values:
+                                status_values.append(current_status)
+                            edit_status = st.selectbox("Status", status_values, index=status_values.index(current_status), key=f"roadmap_status_{item_id}")
+                            edit_notes = st.text_area("Update details", value=roadmap_item.get("release_notes") or "", key=f"roadmap_notes_{item_id}")
+                            edit_order = st.number_input("Display order", min_value=0, max_value=10000, value=int(roadmap_item.get("sort_order") or 0), step=10, key=f"roadmap_order_{item_id}")
+                            edit_published = st.checkbox("Published publicly", value=bool(roadmap_item.get("is_published")), key=f"roadmap_published_{item_id}")
+                            save_roadmap_item = st.form_submit_button("💾 Save Feature")
+                        if save_roadmap_item:
+                            if not edit_title.strip() or not edit_description.strip():
+                                st.warning("Feature name aur description khali nahi ho sakte.")
+                            else:
+                                try:
+                                    supabase.table("product_roadmap").update({
+                                        "title": edit_title.strip(),
+                                        "description": edit_description.strip(),
+                                        "category": edit_category.strip() or "General",
+                                        "status": edit_status,
+                                        "release_notes": edit_notes.strip(),
+                                        "sort_order": int(edit_order),
+                                        "is_published": bool(edit_published),
+                                        "updated_at": datetime.now(timezone.utc).isoformat()
+                                    }).eq("id", item_id).execute()
+                                    st.success("Roadmap feature update ho gaya.")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Roadmap update error: {e}")
+                        if st.button("🗑️ Delete Feature", key=f"roadmap_delete_{item_id}"):
+                            try:
+                                supabase.table("product_roadmap").delete().eq("id", item_id).execute()
+                                st.success("Roadmap feature delete ho gaya.")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Roadmap delete error: {e}")
+            except Exception as e:
+                st.info(f"Roadmap table abhi available nahi hai. Supabase mein migration 004 apply karein. Details: {e}")
 
         try:
             profiles_response = (
