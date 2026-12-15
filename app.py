@@ -13,9 +13,17 @@ from collections import Counter
 ADMIN_EMAIL = "mahenderdeshwalia@gmail.com"
 
 st.set_page_config(
-    page_title="APPORA AI - AI App Maker",
+    page_title="APPORA AI | AI App Builder for Small Businesses in India",
     page_icon="🚀",
     layout="centered"
+)
+
+# Public introduction for search engines and first-time visitors.
+st.header("APPORA AI – Create Your Own Business App with AI")
+st.text(
+    "APPORA AI helps small businesses and creators build apps with AI, "
+    "manage app data online, and create branded Android APKs without "
+    "needing to write code. Explore the app maker and start building."
 )
 
 # -------------------------------
