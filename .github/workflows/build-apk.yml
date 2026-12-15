@@ -7,6 +7,9 @@ on:
       - 'android/**'
       - '.github/workflows/build-apk.yml'
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,11 +28,18 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: gradle assembleDebug
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: APPORA-AI-debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-# Rebuild APK after the APPORA AI website update.
+      - name: Publish versioned GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/appora-android-apk'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v1.0.1 android/app/build/outputs/apk/debug/app-debug.apk \
+            --title "APPORA AI v1.0.1" \
+            --notes "Updated APPORA AI Android app with the new website URL: https://apporaai.streamlit.app/" \
+            --latest
