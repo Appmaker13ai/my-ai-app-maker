@@ -35,12 +35,13 @@ except Exception:
 # GENERATED APP CLOUD DATA SUPPORT
 # -------------------------------
 
-def inject_appora_cloud_support(html, appora_app_id):
-    """Attach the public Supabase client and per-user cloud data helpers."""
+def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
+    """Attach cloud helpers and an app-branded login panel."""
     config = json.dumps({
         "url": st.secrets["SUPABASE_URL"],
         "key": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
-        "appId": appora_app_id
+        "appId": appora_app_id,
+        "appName": app_name or "Your App"
     })
 
     support_script = """
@@ -176,6 +177,12 @@ def inject_appora_cloud_support(html, appora_app_id):
         <div id="appora-auth-status" role="status" aria-live="polite"></div>
       </div>`;
     document.body.appendChild(gate);
+
+    // Give every generated app its own recognizable login-panel heading.
+    const safeAppName = String(config.appName || "Your App");
+    gate.querySelector(".appora-auth-card h2").textContent = "Welcome to " + safeAppName;
+    gate.querySelector(".appora-auth-card > p").textContent =
+      "Sign in to continue to " + safeAppName + ". Your account data is protected.";
 
     const logout = document.createElement("button");
     logout.id = "appora-logout";
@@ -878,7 +885,7 @@ Mandatory APPORA login and cloud-data requirements:
                         else:
                             # Explicitly request the inserted row back from Supabase.
                             # This confirms that the database accepted and returned the saved app.
-                            html = inject_appora_cloud_support(html, appora_app_id)
+                            html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
                             saved_app = (
                                 supabase.table("user_apps")
                                 .insert({
@@ -979,7 +986,8 @@ Ensure every visible button and form works.
                             if st.session_state.selected_appora_app_id:
                                 updated_html = inject_appora_cloud_support(
                                     updated_html,
-                                    st.session_state.selected_appora_app_id
+                                    st.session_state.selected_appora_app_id,
+                                    st.session_state.generated_app_name
                                 )
                             if st.session_state.selected_app_id:
                                 updated_app = (
@@ -1051,7 +1059,8 @@ Ensure every visible button and form works.
                         if saved_appora_id:
                             saved_html = inject_appora_cloud_support(
                                 saved_html,
-                                saved_appora_id
+                                saved_appora_id,
+                                app.get("app_name") or "Your App"
                             )
                         st.session_state.generated_html = saved_html
                         st.session_state.generated_app_name = app["app_name"]
