@@ -159,3 +159,15 @@ Before approving a fixed credit cost:
 5. Set separate credit rates for generation and editing only after this measurement. Keep cloud sync/backup metering separate from Gemini token costs.
 
 Until this measurement and server-side debit integration exist, no AI generation/edit credit rate is approved and no paid credit deduction should be enabled.
+
+
+## 9. Token usage instrumentation added on the feature branch
+
+The feature branch now includes:
+- A new `public.ai_usage_events` migration (007) with row-level security. Customers can insert/read only their own usage rows; the configured APPORA admin email can read all rows.
+- The Streamlit server records provider-reported prompt, output/candidate, thinking, and total token counts after successful Gemini generation and edit calls.
+- Only model/operation/token counts and user/app identifiers are stored. Prompt text, generated HTML, API keys, and passwords are not stored in this metering table.
+- Metering persistence failure is surfaced as a warning and does not discard a successfully generated app.
+- This is measurement only. It does not grant, debit, or enforce credits.
+
+Migration 007 is committed to the feature branch only and has not been applied to Supabase. Do not use the measurements for pricing until the migration is safely applied in a test environment, provider metadata is verified against real responses, and a representative sample has been collected.
