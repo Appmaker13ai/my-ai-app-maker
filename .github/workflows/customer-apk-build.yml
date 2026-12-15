@@ -45,7 +45,7 @@ jobs:
           echo "package_name=$(jq -r '.package_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
           echo "html_url=$(jq -r '.html_url' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
           echo "icon_url=$(jq -r '.icon_url // empty' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
-          echo "app_idea=$(jq -r '.app_idea // empty' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
+          echo "app_idea=$(jq -r '.app_idea // empty' "$RUNNER_TEMP/customer-apk-job.json" | tr '\r\n' '  ')" >> "$GITHUB_OUTPUT"
 
       - name: Download private customer HTML
         env:
@@ -74,7 +74,7 @@ jobs:
           APP_IDEA: ${{ steps.claim.outputs.app_idea }}
         run: |
           set -euo pipefail
-          python -m pip install --quiet pillow
+          python -m pip install --quiet --break-system-packages pillow
           python customer-android/generate_launcher_icons.py
 
       - name: Set app label
