@@ -100,6 +100,8 @@ Deno.serve(async (req: Request) => {
       job_id: job.id,
       app_id: job.app_id,
       app_name: safeName,
+      app_idea: String(app.app_idea || "").slice(0, 2000),
+      icon_url: iconUrl,
       package_name: `com.appora.customer.a${packageSuffix}`,
       html_url: signed.signedUrl,
       expires_in_seconds: 900,
