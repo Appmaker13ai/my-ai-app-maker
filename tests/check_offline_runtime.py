@@ -33,3 +33,13 @@ finally:
     Path(temp_path).unlink(missing_ok=True)
 
 print('APPORA offline-first runtime JavaScript syntax and contract checks passed.')
+# Gemini usage metering contract: measurement only, never credit debit.
+assert 'def record_gemini_usage(response, user_id, operation_type, appora_app_id=None):' in source
+assert 'response.usage_metadata' in source
+assert '"prompt_tokens"' in source
+assert '"output_tokens"' in source
+assert '"thinking_tokens"' in source
+assert '"total_tokens"' in source
+assert 'record_gemini_usage(' in source
+assert 'consume_credits(' not in source
+print('APPORA Gemini usage measurement contract checks passed.')
