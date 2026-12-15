@@ -567,6 +567,94 @@ if not st.session_state.access_token:
                 except Exception as e:
                     st.error(f"Login error: {e}")
 
+    # FORGOT PASSWORD
+    with st.expander("🔑 Forgot Password? Reset it using your email"):
+
+        st.write("Enter your registered email. We will send a one-time reset code.")
+
+        reset_email = st.text_input(
+            "Registered Email Address",
+            key="reset_email",
+            placeholder="Enter your account email"
+        )
+
+        if st.button("📩 Send Reset Code", key="send_reset_code_btn"):
+
+            if not reset_email.strip():
+                st.warning("Please enter your registered email address.")
+            else:
+                try:
+                    supabase.auth.reset_password_for_email(reset_email.strip())
+                    st.session_state.password_reset_email = reset_email.strip()
+                    st.success(
+                        "If an APPORA account exists for this email, a reset code "
+                        "has been sent. Please check your inbox and spam folder."
+                    )
+                except Exception:
+                    # Keep the response generic so account existence is not disclosed.
+                    st.success(
+                        "If an APPORA account exists for this email, a reset code "
+                        "has been sent. Please check your inbox and spam folder."
+                    )
+
+        if st.session_state.get("password_reset_email"):
+            st.divider()
+            st.markdown("**Enter the email code and choose a new password**")
+
+            with st.form("complete_password_reset_form"):
+                reset_code = st.text_input(
+                    "6-digit email code",
+                    max_chars=6,
+                    placeholder="Enter code from email"
+                )
+                reset_new_password = st.text_input(
+                    "New Password",
+                    type="password"
+                )
+                reset_confirm_password = st.text_input(
+                    "Confirm New Password",
+                    type="password"
+                )
+                complete_reset = st.form_submit_button("🔒 Reset Password")
+
+            if complete_reset:
+                if not reset_code.strip() or not reset_new_password:
+                    st.warning("Email code aur naya password bharein.")
+                elif len(reset_new_password) < 8:
+                    st.warning("Naya password kam se kam 8 characters ka hona chahiye.")
+                elif reset_new_password != reset_confirm_password:
+                    st.warning("Dono passwords match nahi kar rahe.")
+                else:
+                    try:
+                        reset_response = supabase.auth.verify_otp({
+                            "email": st.session_state.password_reset_email,
+                            "token": reset_code.strip(),
+                            "type": "recovery"
+                        })
+
+                        if not reset_response.session:
+                            st.error("Reset verification session nahi mila. Naya code mangwayein.")
+                        else:
+                            supabase.auth.set_session(
+                                reset_response.session.access_token,
+                                reset_response.session.refresh_token
+                            )
+                            supabase.auth.update_user({
+                                "password": reset_new_password
+                            })
+
+                            st.session_state.access_token = reset_response.session.access_token
+                            st.session_state.refresh_token = reset_response.session.refresh_token
+                            st.session_state.pop("password_reset_email", None)
+                            st.success("Password successfully reset ho gaya. Aap login ho gaye hain.")
+                            st.rerun()
+
+                    except Exception:
+                        st.error(
+                            "Code invalid ya expire ho gaya ho sakta hai. "
+                            "Naya reset code mangwayein aur dobara try karein."
+                        )
+
     # SIGNUP
     with signup_tab:
 
