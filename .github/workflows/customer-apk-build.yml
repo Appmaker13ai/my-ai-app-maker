@@ -44,6 +44,8 @@ jobs:
           echo "app_name=$(jq -r '.app_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
           echo "package_name=$(jq -r '.package_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
           echo "html_url=$(jq -r '.html_url' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
+          echo "icon_url=$(jq -r '.icon_url // empty' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
+          echo "app_idea=$(jq -r '.app_idea // empty' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
 
       - name: Download private customer HTML
         env:
@@ -54,6 +56,26 @@ jobs:
           curl --fail-with-body --silent --show-error "$HTML_URL" \
             -o customer-android/app/src/main/assets/index.html
           test -s customer-android/app/src/main/assets/index.html
+
+
+      - name: Download optional customer logo
+        env:
+          ICON_URL: ${{ steps.claim.outputs.icon_url }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ICON_URL" ] && [ "$ICON_URL" != "null" ]; then
+            curl --fail-with-body --silent --show-error "$ICON_URL" -o customer-android/app/src/main/assets/customer-icon
+            test -s customer-android/app/src/main/assets/customer-icon
+          fi
+
+      - name: Generate customer-specific launcher icons
+        env:
+          APP_NAME: ${{ steps.claim.outputs.app_name }}
+          APP_IDEA: ${{ steps.claim.outputs.app_idea }}
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pillow
+          python customer-android/generate_launcher_icons.py
 
       - name: Set app label
         env:
