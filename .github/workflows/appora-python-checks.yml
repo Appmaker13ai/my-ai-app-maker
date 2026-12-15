@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/html-preview-edit-fix
+      - feature/unified-offline-online-credit-foundation
   pull_request:
     branches:
       - main
