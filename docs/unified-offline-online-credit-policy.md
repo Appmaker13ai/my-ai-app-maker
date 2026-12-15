@@ -139,3 +139,23 @@ The current feature branch adds the first runtime and database foundations:
 - The current sync layer is not yet credit-gated. It must not be represented as the final paid Online entitlement system until server-side entitlement checks and approved per-action credit costs are connected.
 - The current cloud merge strategy protects pending local writes but does not yet implement full multi-device conflict resolution, tombstone retention, or an explicit account-switch/export experience.
 - The migration and IndexedDB runtime require integration tests against a disposable Supabase environment and real HTML + Android WebView devices before merge/deployment.
+
+
+## 8. Gemini generation cost measurement (before setting credit rates)
+
+The current app uses `gemini-3.8-flash` for both first-time app generation and app edits. The current code reads `response.text` but does not record or persist the response usage metadata, so APPORA does not yet have measured per-operation token costs. Do not convert an assumed average into a customer credit charge.
+
+For the Google Gemini 3.8 Flash Standard tier, the published reference rates are:
+- Through 2026-12-31: USD $0.75 per 1 million input tokens and USD $3.75 per 1 million output tokens.
+- Starting 2027-01-01: USD $1.50 per 1 million input tokens and USD $7.50 per 1 million output tokens.
+
+These are model reference rates, not a verified statement of the billing tier or effective rate on APPORA's actual API project. Confirm the account's tier, region, discounts, taxes, and billed usage in Google AI Studio / Cloud billing before launch.
+
+Before approving a fixed credit cost:
+1. Capture the provider's usage metadata for each successful generation/edit: input/prompt tokens, output/candidate tokens, and thinking tokens if separately reported.
+2. Store usage records server-side with operation type, model ID, timestamp, provider request ID where available, and user/app IDs. Never trust client-reported token counts.
+3. Measure a representative sample of real shop, salon, restaurant, and service-business app prompts and edits. Report median, 90th percentile, and maximum observed token usage separately for generation and edit.
+4. Convert actual USD spend to INR using the actual billing conversion and include taxes, hosting, retries, failed-response behavior, and a safety margin.
+5. Set separate credit rates for generation and editing only after this measurement. Keep cloud sync/backup metering separate from Gemini token costs.
+
+Until this measurement and server-side debit integration exist, no AI generation/edit credit rate is approved and no paid credit deduction should be enabled.
