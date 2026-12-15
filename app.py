@@ -91,6 +91,12 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
         }
       }),
       signIn: (email, password) => client.auth.signInWithPassword({ email, password }),
+      resetPassword: (email) => {
+        const pageUrl = window.location.href.split("#")[0];
+        const options = /^https?:\/\//i.test(pageUrl) ? { redirectTo: pageUrl } : {};
+        return client.auth.resetPasswordForEmail(email, options);
+      },
+      updatePassword: (password) => client.auth.updateUser({ password }),
       signOut: () => client.auth.signOut(),
       getUser: async () => {
         const result = await client.auth.getUser();
@@ -166,6 +172,19 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
           <input id="appora-login-password" type="password" autocomplete="current-password" required>
           <button type="submit">Login</button>
         </form>
+        <button id="appora-forgot-toggle" type="button" class="appora-auth-secondary">Forgot Password?</button>
+        <form id="appora-reset-form" style="display:none">
+          <label for="appora-reset-email">Account Email</label>
+          <input id="appora-reset-email" type="email" autocomplete="email" required>
+          <button type="submit">Send Password Reset Link</button>
+        </form>
+        <form id="appora-update-password-form" style="display:none">
+          <label for="appora-new-password">New Password</label>
+          <input id="appora-new-password" type="password" minlength="8" autocomplete="new-password" required>
+          <label for="appora-confirm-password">Confirm New Password</label>
+          <input id="appora-confirm-password" type="password" minlength="8" autocomplete="new-password" required>
+          <button type="submit">Update Password</button>
+        </form>
         <div style="margin-top:20px;font-weight:700">New user? Create an account</div>
         <form id="appora-signup-form">
           <label for="appora-signup-email">Email</label>
@@ -195,6 +214,58 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
       gate.style.display = signedIn ? "none" : "flex";
       logout.style.display = signedIn ? "block" : "none";
     };
+
+    gate.querySelector("#appora-forgot-toggle").addEventListener("click", () => {
+      const resetForm = gate.querySelector("#appora-reset-form");
+      resetForm.style.display = resetForm.style.display === "none" ? "block" : "none";
+      gate.querySelector("#appora-update-password-form").style.display = "none";
+      const loginEmail = gate.querySelector("#appora-login-email").value.trim();
+      if (loginEmail) gate.querySelector("#appora-reset-email").value = loginEmail;
+      status.textContent = "Enter the email used for this account.";
+    });
+
+    gate.querySelector("#appora-reset-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const email = gate.querySelector("#appora-reset-email").value.trim();
+      status.textContent = "Sending password reset link...";
+      try {
+        const result = await window.APPORA.auth.resetPassword(email);
+        status.textContent = result.error
+          ? result.error.message
+          : "If this email has an account, a password reset link has been sent. Check your inbox and spam folder.";
+      } catch (error) {
+        status.textContent = error.message || "Could not send the reset link. Please try again.";
+      }
+    });
+
+    gate.querySelector("#appora-update-password-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const password = gate.querySelector("#appora-new-password").value;
+      const confirmPassword = gate.querySelector("#appora-confirm-password").value;
+      if (password.length < 8) {
+        status.textContent = "Password must be at least 8 characters.";
+        return;
+      }
+      if (password !== confirmPassword) {
+        status.textContent = "Passwords do not match.";
+        return;
+      }
+      status.textContent = "Updating password...";
+      try {
+        const result = await window.APPORA.auth.updatePassword(password);
+        if (result.error) {
+          status.textContent = result.error.message;
+        } else {
+          status.textContent = "Password updated successfully. You can now continue using the app.";
+          gate.querySelector("#appora-update-password-form").style.display = "none";
+          gate.querySelector("#appora-login-form").style.display = "block";
+          gate.querySelector("#appora-signup-form").style.display = "block";
+          gate.querySelector("#appora-forgot-toggle").style.display = "block";
+        }
+      } catch (error) {
+        status.textContent = error.message || "Password update failed. Please try again.";
+      }
+    });
 
     gate.querySelector("#appora-login-form").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -233,7 +304,18 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
       if (result.error) window.alert(result.error.message);
     });
 
-    client.auth.onAuthStateChange((_event, session) => {
+    client.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" && session) {
+        gate.style.display = "flex";
+        logout.style.display = "none";
+        gate.querySelector("#appora-login-form").style.display = "none";
+        gate.querySelector("#appora-signup-form").style.display = "none";
+        gate.querySelector("#appora-forgot-toggle").style.display = "none";
+        gate.querySelector("#appora-reset-form").style.display = "none";
+        gate.querySelector("#appora-update-password-form").style.display = "block";
+        status.textContent = "Choose a new password for your account.";
+        return;
+      }
       setSignedIn(Boolean(session && session.user));
     });
     try {
