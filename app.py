@@ -62,6 +62,48 @@ def call_customer_apk_function(function_name, payload):
 
 
 # -------------------------------
+# GEMINI USAGE METERING (MEASUREMENT ONLY)
+# -------------------------------
+
+def record_gemini_usage(response, user_id, operation_type, appora_app_id=None):
+    """Persist provider-reported token counts; never debit credits here."""
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        st.warning("AI response mila, lekin provider token usage metadata nahi mila.")
+        return False
+
+    def token_count(*names):
+        for name in names:
+            value = getattr(usage, name, None)
+            if value is not None:
+                try:
+                    return max(0, int(value))
+                except (TypeError, ValueError):
+                    return None
+        return None
+
+    event = {
+        "user_id": str(user_id),
+        "appora_app_id": str(appora_app_id) if appora_app_id else None,
+        "operation_type": operation_type,
+        "model_id": "gemini-3.8-flash",
+        "prompt_tokens": token_count("prompt_token_count", "prompt_tokens"),
+        "output_tokens": token_count("candidates_token_count", "candidate_token_count", "output_tokens"),
+        "thinking_tokens": token_count("thoughts_token_count", "thinking_token_count"),
+        "total_tokens": token_count("total_token_count", "total_tokens"),
+    }
+    try:
+        supabase.table("ai_usage_events").insert(event).execute()
+        return True
+    except Exception as error:
+        # Do not fail an otherwise successful app generation/edit because
+        # optional metering persistence is unavailable during rollout.
+        print(f"APPORA usage metering insert failed: {type(error).__name__}")
+        st.warning("App ban gaya, lekin token usage record save nahi ho saka. Is request ka cost report incomplete rahega.")
+        return False
+
+
+# -------------------------------
 # GENERATED APP CLOUD DATA SUPPORT
 # -------------------------------
 
@@ -99,11 +141,144 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
     }
   });
 
-  async function requireUser() {
-    const result = await client.auth.getUser();
+  // Durable, account-scoped local storage. Cloud sync is best-effort and never
+  // blocks local CRUD. A successful save means IndexedDB committed the change.
+  const DB_NAME = "appora_offline_v1";
+  const DB_VERSION = 1;
+  const RECORDS = "records";
+  const OUTBOX = "outbox";
+  let dbPromise;
+
+  function openLocalDb() {
+    if (!("indexedDB" in window)) {
+      return Promise.reject(new Error("This browser does not support offline storage."));
+    }
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(RECORDS)) {
+            db.createObjectStore(RECORDS, { keyPath: "scope_key" });
+          }
+          if (!db.objectStoreNames.contains(OUTBOX)) {
+            db.createObjectStore(OUTBOX, { keyPath: "scope_key" });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("Could not open local database."));
+      });
+    }
+    return dbPromise;
+  }
+
+  async function idbRequest(storeName, mode, operation) {
+    const db = await openLocalDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, mode);
+      const store = tx.objectStore(storeName);
+      let request;
+      try { request = operation(store); } catch (error) { reject(error); return; }
+      let result;
+      if (request) {
+        request.onsuccess = () => { result = request.result; };
+        request.onerror = () => reject(request.error || new Error("Local storage operation failed."));
+      }
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || new Error("Local storage transaction failed."));
+      tx.onabort = () => reject(tx.error || new Error("Local storage transaction was aborted."));
+    });
+  }
+
+  async function cachedUser() {
+    const result = await client.auth.getSession();
     if (result.error) throw result.error;
-    if (!result.data.user) throw new Error("Please log in to save your data.");
-    return result.data.user;
+    return result.data.session && result.data.session.user
+      ? result.data.session.user
+      : null;
+  }
+
+  async function requireUser() {
+    const user = await cachedUser();
+    if (!user) throw new Error("Please log in while connected to the internet before using this app offline.");
+    return user;
+  }
+
+  function recordScope(userId, recordKey) {
+    return config.appId + ":" + userId + ":" + String(recordKey);
+  }
+
+  async function getAllFrom(storeName) {
+    return idbRequest(storeName, "readonly", (store) => store.getAll());
+  }
+
+  async function syncPending(userId) {
+    if (!navigator.onLine) return { synced: 0, pending: true };
+    const verified = await client.auth.getUser();
+    if (verified.error) throw verified.error;
+    if (!verified.data.user || verified.data.user.id !== userId) {
+      throw new Error("Your online session could not be verified. Local data is still safe.");
+    }
+
+    const prefix = config.appId + ":" + userId + ":";
+    const pending = (await getAllFrom(OUTBOX)).filter((item) => item.scope_key.startsWith(prefix));
+    let synced = 0;
+
+    for (const item of pending) {
+      if (item.operation === "delete") {
+        const result = await client.from("appora_app_data").delete()
+          .eq("app_id", config.appId)
+          .eq("user_id", userId)
+          .eq("record_key", item.record_key);
+        if (result.error) throw result.error;
+      } else {
+        const result = await client.from("appora_app_data").upsert({
+          app_id: config.appId,
+          user_id: userId,
+          record_key: item.record_key,
+          record_data: item.record_data,
+          updated_at: item.updated_at
+        }, { onConflict: "app_id,user_id,record_key" });
+        if (result.error) throw result.error;
+      }
+
+      await idbRequest(OUTBOX, "readwrite", (store) => store.delete(item.scope_key));
+      if (item.operation !== "delete") {
+        const current = await idbRequest(RECORDS, "readonly", (store) => store.get(item.scope_key));
+        if (current) {
+          current.pending = false;
+          await idbRequest(RECORDS, "readwrite", (store) => store.put(current));
+        }
+      }
+      synced += 1;
+    }
+    return { synced, pending: false };
+  }
+
+  async function refreshFromCloud(userId) {
+    if (!navigator.onLine) return;
+    await syncPending(userId);
+    const result = await client.from("appora_app_data")
+      .select("record_key,record_data,created_at,updated_at")
+      .eq("app_id", config.appId)
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true });
+    if (result.error) throw result.error;
+
+    for (const row of (result.data || [])) {
+      const scopeKey = recordScope(userId, row.record_key);
+      const queued = await idbRequest(OUTBOX, "readonly", (store) => store.get(scopeKey));
+      if (queued) continue;
+      await idbRequest(RECORDS, "readwrite", (store) => store.put({
+        scope_key: scopeKey,
+        user_id: userId,
+        record_key: row.record_key,
+        record_data: row.record_data,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        pending: false
+      }));
+    }
   }
 
   window.APPORA = {
@@ -113,12 +288,7 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
       signUp: (email, password) => client.auth.signUp({
         email,
         password,
-        options: {
-          data: {
-            account_type: "generated_app_user",
-            appora_app_id: config.appId
-          }
-        }
+        options: { data: { account_type: "generated_app_user", appora_app_id: config.appId } }
       }),
       signIn: (email, password) => client.auth.signInWithPassword({ email, password }),
       resetPassword: (email) => {
@@ -129,49 +299,112 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
       updatePassword: (password) => client.auth.updateUser({ password }),
       signOut: () => client.auth.signOut(),
       getUser: async () => {
-        const result = await client.auth.getUser();
-        if (result.error) throw result.error;
-        return result.data.user;
+        const localUser = await cachedUser();
+        if (!localUser) return null;
+        if (!navigator.onLine) return localUser;
+        try {
+          const result = await client.auth.getUser();
+          if (result.error) return localUser;
+          return result.data.user || localUser;
+        } catch (_error) {
+          return localUser;
+        }
       },
       onChange: (callback) => client.auth.onAuthStateChange(callback)
     },
     data: {
       list: async () => {
         const user = await requireUser();
-        const result = await client.from("appora_app_data")
-          .select("record_key,record_data,created_at,updated_at")
-          .eq("app_id", config.appId)
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: true });
-        if (result.error) throw result.error;
-        return result.data || [];
+        if (navigator.onLine) {
+          try { await refreshFromCloud(user.id); } catch (error) {
+            console.warn("APPORA cloud sync paused; showing local data.", error);
+          }
+        }
+        const prefix = config.appId + ":" + user.id + ":";
+        const rows = (await getAllFrom(RECORDS))
+          .filter((item) => item.scope_key.startsWith(prefix))
+          .map((item) => ({
+            record_key: item.record_key,
+            record_data: item.record_data,
+            created_at: item.created_at,
+            updated_at: item.updated_at,
+            _appora_pending_sync: Boolean(item.pending)
+          }));
+        return rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
       },
       save: async (recordKey, recordData) => {
         const user = await requireUser();
         if (recordKey === undefined || recordKey === null || String(recordKey) === "") {
           throw new Error("A record key is required.");
         }
-        const result = await client.from("appora_app_data").upsert({
-          app_id: config.appId,
+        const key = String(recordKey);
+        const scopeKey = recordScope(user.id, key);
+        const now = new Date().toISOString();
+        const existing = await idbRequest(RECORDS, "readonly", (store) => store.get(scopeKey));
+        const row = {
+          scope_key: scopeKey,
           user_id: user.id,
-          record_key: String(recordKey),
+          record_key: key,
           record_data: recordData,
-          updated_at: new Date().toISOString()
-        }, { onConflict: "app_id,user_id,record_key" });
-        if (result.error) throw result.error;
+          created_at: existing ? existing.created_at : now,
+          updated_at: now,
+          pending: true
+        };
+        await idbRequest(RECORDS, "readwrite", (store) => store.put(row));
+        await idbRequest(OUTBOX, "readwrite", (store) => store.put({
+          scope_key: scopeKey,
+          operation: "save",
+          record_key: key,
+          record_data: recordData,
+          updated_at: now
+        }));
+        if (navigator.onLine) {
+          try { await syncPending(user.id); } catch (error) {
+            console.warn("APPORA local save complete; cloud sync will retry.", error);
+          }
+        }
         return true;
       },
       remove: async (recordKey) => {
         const user = await requireUser();
-        const result = await client.from("appora_app_data").delete()
-          .eq("app_id", config.appId)
-          .eq("user_id", user.id)
-          .eq("record_key", String(recordKey));
-        if (result.error) throw result.error;
+        const key = String(recordKey);
+        const scopeKey = recordScope(user.id, key);
+        const now = new Date().toISOString();
+        await idbRequest(RECORDS, "readwrite", (store) => store.delete(scopeKey));
+        await idbRequest(OUTBOX, "readwrite", (store) => store.put({
+          scope_key: scopeKey,
+          operation: "delete",
+          record_key: key,
+          updated_at: now
+        }));
+        if (navigator.onLine) {
+          try { await syncPending(user.id); } catch (error) {
+            console.warn("APPORA local delete complete; cloud sync will retry.", error);
+          }
+        }
         return true;
       }
+    },
+    sync: async () => {
+      const user = await requireUser();
+      return syncPending(user.id);
+    },
+    status: async () => {
+      const user = await requireUser();
+      const prefix = config.appId + ":" + user.id + ":";
+      const pending = (await getAllFrom(OUTBOX)).filter((item) => item.scope_key.startsWith(prefix)).length;
+      return { online: navigator.onLine, pending, mode: navigator.onLine ? "online" : "offline" };
     }
   };
+
+  window.addEventListener("online", async () => {
+    try {
+      const user = await cachedUser();
+      if (user) await syncPending(user.id);
+    } catch (error) {
+      console.warn("APPORA sync will retry later.", error);
+    }
+  });
 
   // A built-in login gate protects every generated app, even if its AI-created
   // business interface does not implement its own authentication screen.
@@ -963,10 +1196,12 @@ Mandatory APPORA login and cloud-data requirements:
 - The built-in gate blocks access until sign-in and provides a Log out button.
 - Use ONLY the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
 - CRITICAL: implement actual cloud persistence in every create, edit, delete, and page-load path. Merely displaying the built-in login gate is NOT sufficient.
-- On initial page load, wait until window.APPORA.auth.getUser() returns a signed-in user, then call await window.APPORA.data.list() and render the returned records into the UI.
-- Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show cached records.
-- For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a success message. If save fails, show the actual error and do not claim it was saved.
-- For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
+- On initial page load, call window.APPORA.auth.getUser(); after a successful prior sign-in, the cached session can identify the local account while offline. Then call await window.APPORA.data.list() and render the returned records.
+- Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show another account's records.
+- The injected window.APPORA.data API is LOCAL-FIRST: it commits records to durable, account-scoped IndexedDB before returning success, then attempts queued cloud synchronization when online. Do not access IndexedDB directly; use only the APPORA API.
+- For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a local-save success message. Do not claim cloud sync succeeded unless it is confirmed separately.
+- For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as locally saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
+- Show a clear Offline / Online and pending-sync status using window.APPORA.status(); offer a manual Sync button using window.APPORA.sync(). A sync error must not hide or discard locally saved records.
 - The data.list() result is an array of rows shaped like {{ record_key, record_data, created_at, updated_at }}. Rebuild the app's business-record state from each row's record_data and preserve row.record_key for future edits/deletes.
 - Do not use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. In-memory state may be used only as a temporary display cache after cloud data is loaded.
 - Do not write business records under unrelated keys or to any other table. Use window.APPORA.data.list(), window.APPORA.data.save(recordKey, recordObject), and window.APPORA.data.remove(recordKey) for ALL business data.
@@ -979,6 +1214,9 @@ Mandatory APPORA login and cloud-data requirements:
                     response = client.models.generate_content(
                         model="gemini-3.8-flash",
                         contents=prompt
+                    )
+                    record_gemini_usage(
+                        response, current_user_id, "generate", appora_app_id
                     )
                     result = (response.text or "").strip()
                     result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
@@ -1069,9 +1307,10 @@ Current complete HTML:
 {st.session_state.generated_html}
 
 APPORA cloud app ID: {st.session_state.selected_appora_app_id}
-The generated app uses window.APPORA.auth and window.APPORA.data APIs for secure login and cloud persistence. Preserve these integrations and all existing cloud data operations. If the app does not yet have APPORA login and cloud data integration, add them now using the same API:
+The generated app uses window.APPORA.auth and the local-first window.APPORA.data API. Preserve all existing APPORA integrations and data operations. APPORA.data saves durably to account-scoped IndexedDB first and queues cloud synchronization when online. Never access IndexedDB directly. If the app does not yet have APPORA login and data integration, add them now using the same API:
 - auth.signUp(email, password), auth.signIn(email, password), auth.signOut(), auth.getUser(), auth.onChange(callback)
 - data.list(), data.save(recordKey, recordObject), data.remove(recordKey)
+- status() reports online/offline state and pending sync count; sync() retries queued cloud changes.
 Do not use localStorage for business records or credentials.
 
 Return the FULL updated HTML document only, from <!DOCTYPE html> through </html>.
@@ -1082,6 +1321,12 @@ Ensure every visible button and form works.
                         response = client.models.generate_content(
                             model="gemini-3.8-flash",
                             contents=edit_prompt
+                        )
+                        record_gemini_usage(
+                            response,
+                            current_user_id,
+                            "edit",
+                            st.session_state.selected_appora_app_id
                         )
                         result = (response.text or "").strip()
                         result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
