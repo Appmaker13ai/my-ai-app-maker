@@ -1154,10 +1154,12 @@ Mandatory APPORA login and cloud-data requirements:
 - The built-in gate blocks access until sign-in and provides a Log out button.
 - Use ONLY the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
 - CRITICAL: implement actual cloud persistence in every create, edit, delete, and page-load path. Merely displaying the built-in login gate is NOT sufficient.
-- On initial page load, wait until window.APPORA.auth.getUser() returns a signed-in user, then call await window.APPORA.data.list() and render the returned records into the UI.
-- Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show cached records.
-- For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a success message. If save fails, show the actual error and do not claim it was saved.
-- For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
+- On initial page load, call window.APPORA.auth.getUser(); after a successful prior sign-in, the cached session can identify the local account while offline. Then call await window.APPORA.data.list() and render the returned records.
+- Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show another account's records.
+- The injected window.APPORA.data API is LOCAL-FIRST: it commits records to durable, account-scoped IndexedDB before returning success, then attempts queued cloud synchronization when online. Do not access IndexedDB directly; use only the APPORA API.
+- For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a local-save success message. Do not claim cloud sync succeeded unless it is confirmed separately.
+- For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as locally saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
+- Show a clear Offline / Online and pending-sync status using window.APPORA.status(); offer a manual Sync button using window.APPORA.sync(). A sync error must not hide or discard locally saved records.
 - The data.list() result is an array of rows shaped like {{ record_key, record_data, created_at, updated_at }}. Rebuild the app's business-record state from each row's record_data and preserve row.record_key for future edits/deletes.
 - Do not use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. In-memory state may be used only as a temporary display cache after cloud data is loaded.
 - Do not write business records under unrelated keys or to any other table. Use window.APPORA.data.list(), window.APPORA.data.save(recordKey, recordObject), and window.APPORA.data.remove(recordKey) for ALL business data.
@@ -1260,9 +1262,10 @@ Current complete HTML:
 {st.session_state.generated_html}
 
 APPORA cloud app ID: {st.session_state.selected_appora_app_id}
-The generated app uses window.APPORA.auth and window.APPORA.data APIs for secure login and cloud persistence. Preserve these integrations and all existing cloud data operations. If the app does not yet have APPORA login and cloud data integration, add them now using the same API:
+The generated app uses window.APPORA.auth and the local-first window.APPORA.data API. Preserve all existing APPORA integrations and data operations. APPORA.data saves durably to account-scoped IndexedDB first and queues cloud synchronization when online. Never access IndexedDB directly. If the app does not yet have APPORA login and data integration, add them now using the same API:
 - auth.signUp(email, password), auth.signIn(email, password), auth.signOut(), auth.getUser(), auth.onChange(callback)
 - data.list(), data.save(recordKey, recordObject), data.remove(recordKey)
+- status() reports online/offline state and pending sync count; sync() retries queued cloud changes.
 Do not use localStorage for business records or credentials.
 
 Return the FULL updated HTML document only, from <!DOCTYPE html> through </html>.
