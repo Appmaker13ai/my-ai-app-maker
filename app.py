@@ -62,6 +62,48 @@ def call_customer_apk_function(function_name, payload):
 
 
 # -------------------------------
+# GEMINI USAGE METERING (MEASUREMENT ONLY)
+# -------------------------------
+
+def record_gemini_usage(response, user_id, operation_type, appora_app_id=None):
+    """Persist provider-reported token counts; never debit credits here."""
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        st.warning("AI response mila, lekin provider token usage metadata nahi mila.")
+        return False
+
+    def token_count(*names):
+        for name in names:
+            value = getattr(usage, name, None)
+            if value is not None:
+                try:
+                    return max(0, int(value))
+                except (TypeError, ValueError):
+                    return None
+        return None
+
+    event = {
+        "user_id": str(user_id),
+        "appora_app_id": str(appora_app_id) if appora_app_id else None,
+        "operation_type": operation_type,
+        "model_id": "gemini-3.8-flash",
+        "prompt_tokens": token_count("prompt_token_count", "prompt_tokens"),
+        "output_tokens": token_count("candidates_token_count", "candidate_token_count", "output_tokens"),
+        "thinking_tokens": token_count("thoughts_token_count", "thinking_token_count"),
+        "total_tokens": token_count("total_token_count", "total_tokens"),
+    }
+    try:
+        supabase.table("ai_usage_events").insert(event).execute()
+        return True
+    except Exception as error:
+        # Do not fail an otherwise successful app generation/edit because
+        # optional metering persistence is unavailable during rollout.
+        print(f"APPORA usage metering insert failed: {type(error).__name__}")
+        st.warning("App ban gaya, lekin token usage record save nahi ho saka. Is request ka cost report incomplete rahega.")
+        return False
+
+
+# -------------------------------
 # GENERATED APP CLOUD DATA SUPPORT
 # -------------------------------
 
@@ -1173,6 +1215,9 @@ Mandatory APPORA login and cloud-data requirements:
                         model="gemini-3.8-flash",
                         contents=prompt
                     )
+                    record_gemini_usage(
+                        response, current_user_id, "generate", appora_app_id
+                    )
                     result = (response.text or "").strip()
                     result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
                     result = re.sub(r"\s*```\s*$", "", result)
@@ -1276,6 +1321,12 @@ Ensure every visible button and form works.
                         response = client.models.generate_content(
                             model="gemini-3.8-flash",
                             contents=edit_prompt
+                        )
+                        record_gemini_usage(
+                            response,
+                            current_user_id,
+                            "edit",
+                            st.session_state.selected_appora_app_id
                         )
                         result = (response.text or "").strip()
                         result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
