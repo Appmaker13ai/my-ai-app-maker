@@ -107,7 +107,7 @@ jobs:
           test "$magic" = "504b0304"
           curl --fail-with-body --silent --show-error -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/complete-customer-apk-build" -H "x-github-token: ${GH_TOKEN}" -H "x-github-run-id: ${RUN_ID}" -F "job_id=${JOB_ID}" -F "apk=@${apk};type=application/vnd.android.package-archive"
       - name: Mark Staging build failed
-        if: failure() && steps.claim.outcome == 'success'
+        if: failure()
         env:
           JOB_ID: ${{ inputs.job_id }}
           RUN_ID: ${{ github.run_id }}
