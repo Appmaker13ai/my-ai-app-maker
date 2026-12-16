@@ -1860,10 +1860,6 @@ else:
         "yearly_basic": "Yearly Basic — 3,600 + 100 bonus — ₹999",
         "yearly_pro": "Yearly Pro — 9,600 + 100 bonus — ₹1,999",
         "yearly_business": "Yearly Business — 24,000 + 100 bonus — ₹3,999",
-        "app_html": "HTML app purchase — ₹49",
-        "app_apk": "Android APK purchase — ₹149",
-        "edit_html": "HTML app edit — ₹19",
-        "edit_apk": "Android APK edit — ₹49",
     }
     selected_product = st.selectbox(
         "Choose a Staging test product",
@@ -1872,36 +1868,18 @@ else:
         key="appora_billing_product",
     )
     selected_app_id = None
-    if selected_product in ("app_html", "app_apk", "edit_html", "edit_apk"):
-        owned_apps = st.session_state.get("my_apps") or []
-        app_options = {
-            f"{app.get('app_name', 'Untitled app')} ({str(app.get('id', ''))[:8]})": app.get("id")
-            for app in owned_apps
-        }
-        if not app_options:
-            st.info("App purchase/edit ke liye pehle apne account mein app generate karein.")
-        else:
-            selected_app_label = st.selectbox(
-                "Select your app",
-                options=list(app_options),
-                key="appora_billing_app",
-            )
-            selected_app_id = app_options[selected_app_label]
+    # App HTML/APK purchases and paid edit packs have been retired.
 
     if st.button("Create Staging Test Order", key="appora_create_customer_billing_order"):
-        if selected_product in ("app_html", "app_apk", "edit_html", "edit_apk") and not selected_app_id:
-            st.warning("Pehle apna app select karein.")
-        else:
-            try:
-                order = create_razorpay_test_order(
-                    selected_product,
-                    st.session_state.access_token,
-                    selected_app_id,
-                )
-                st.session_state["appora_customer_billing_order"] = order
-                st.success("Staging Test Order create ho gaya. Abhi koi payment nahi ki gayi.")
-            except Exception as billing_error:
-                st.error(f"Test order create nahi hua: {billing_error}")
+        try:
+            order = create_razorpay_test_order(
+                selected_product,
+                st.session_state.access_token,
+            )
+            st.session_state["appora_customer_billing_order"] = order
+            st.success("Staging Test Order create ho gaya. Abhi koi payment nahi ki gayi.")
+        except Exception as billing_error:
+            st.error(f"Test order create nahi hua: {billing_error}")
 
     customer_pending_order = st.session_state.get("appora_customer_billing_order")
     if customer_pending_order:
