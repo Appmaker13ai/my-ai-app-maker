@@ -45,8 +45,11 @@ with st.expander("App edit prices", expanded=False):
     | Android APK | ₹49 |
     """)
     st.caption(
-        "Each requested AI modification is charged separately after payment "
-        "verification. Re-downloading the same previously purchased format remains free."
+        "Each requested AI modification is charged separately after payment verification. "
+        "After an HTML edit payment (₹19), the updated HTML file is available to download; "
+        "after an APK edit payment (₹49), the updated APK file is available to download. "
+        "The edit payment unlocks only that same format. Re-downloading that updated "
+        "format later is free; the other format requires its own purchase."
     )
 
 with st.expander("App download prices", expanded=False):
