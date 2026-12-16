@@ -31,7 +31,11 @@ st.text(
 # -------------------------------
 
 st.subheader("APPORA AI Pricing")
-st.caption("Clear pricing for app downloads, credit top-ups, and subscriptions.")
+st.caption(
+    "HTML ₹49 and Android APK ₹149 are one-time per-app prices. After a verified "
+    "purchase, the same app and same format can be downloaded again without "
+    "paying again; the other format is a separate purchase."
+)
 
 with st.expander("App download prices", expanded=False):
     st.markdown("""
