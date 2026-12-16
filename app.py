@@ -134,6 +134,116 @@ def call_customer_apk_function(function_name, payload):
     return result
 
 
+
+def create_razorpay_test_order(product_code, access_token):
+    """Create a server-validated Razorpay Test Mode order."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/create-payment-order",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        json={"product_code": product_code},
+        timeout=45,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok:
+        raise RuntimeError(result.get("error") or f"Payment order error ({response.status_code})")
+    return result
+
+
+def render_razorpay_test_checkout(order, access_token, customer_email):
+    """Render a browser-side Razorpay Checkout for a staging test order."""
+    checkout_config = {
+        "key": order["key_id"],
+        "amount": order["amount"],
+        "currency": order["currency"],
+        "order_id": order["order_id"],
+        "name": "APPORA AI (Staging Test)",
+        "description": "Mini top-up test order — no credits will be granted",
+        "prefill": {"email": customer_email or ""},
+        "theme": {"color": "#2563eb"},
+    }
+    config_json = json.dumps(checkout_config).replace("</", "<\\/")
+    auth_json = json.dumps(access_token).replace("</", "<\\/")
+    url_json = json.dumps(st.secrets["SUPABASE_URL"].rstrip("/")).replace("</", "<\\/")
+    key_json = json.dumps(st.secrets["SUPABASE_PUBLISHABLE_KEY"]).replace("</", "<\\/")
+    html = f"""
+    <div style="font-family:Arial,sans-serif;padding:12px;color:#172033">
+      <p><b>Staging Test Mode only</b> — ₹9 test order. Payment will not add credits or unlock any feature.</p>
+      <button id="appora-pay" style="background:#2563eb;color:white;border:0;border-radius:8px;padding:12px 20px;font-weight:700">
+        Pay ₹9 Test Order
+      </button>
+      <p id="appora-payment-status" role="status" style="margin-top:12px">Ready to open secure Razorpay Checkout.</p>
+    </div>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script>
+    (() => {{
+      const options = {config_json};
+      const accessToken = {auth_json};
+      const supabaseUrl = {url_json};
+      const publishableKey = {key_json};
+      const status = document.getElementById("appora-payment-status");
+      const button = document.getElementById("appora-pay");
+      button.addEventListener("click", () => {{
+        if (!window.Razorpay) {{
+          status.textContent = "Razorpay Checkout load nahi hua. Internet check karke refresh karein.";
+          return;
+        }}
+        button.disabled = true;
+        status.textContent = "Razorpay Checkout khul raha hai...";
+        const checkout = new Razorpay({{
+          ...options,
+          handler: async (payment) => {{
+            status.textContent = "Payment mila. Server par signature aur captured status verify ho raha hai...";
+            try {{
+              const response = await fetch(supabaseUrl + "/functions/v1/verify-payment", {{
+                method: "POST",
+                headers: {{
+                  "apikey": publishableKey,
+                  "Authorization": "Bearer " + accessToken,
+                  "Content-Type": "application/json"
+                }},
+                body: JSON.stringify({{
+                  razorpay_order_id: payment.razorpay_order_id,
+                  razorpay_payment_id: payment.razorpay_payment_id,
+                  razorpay_signature: payment.razorpay_signature
+                }})
+              }});
+              const result = await response.json();
+              if (!response.ok || !result.verified) throw new Error(result.error || "Payment verification failed");
+              status.textContent = "TEST PAYMENT VERIFIED. No credits or product access have been granted.";
+              status.style.color = "#087443";
+            }} catch (error) {{
+              status.textContent = "Verification result: " + (error.message || "Please contact APPORA support.");
+              status.style.color = "#b45309";
+            }} finally {{
+              button.disabled = false;
+            }}
+          }},
+          modal: {{
+            ondismiss: () => {{
+              status.textContent = "Checkout closed. If payment was completed, contact support before retrying.";
+              button.disabled = false;
+            }}
+          }}
+        }});
+        checkout.on("payment.failed", (event) => {{
+          status.textContent = "Test payment failed: " + (event.error && event.error.description ? event.error.description : "Please retry.");
+          button.disabled = false;
+        }});
+        checkout.open();
+      }});
+    }})();
+    </script>
+    """
+    components.html(html, height=190, scrolling=False)
+
+
 # -------------------------------
 # GEMINI USAGE METERING (MEASUREMENT ONLY)
 # -------------------------------
@@ -1227,6 +1337,35 @@ else:
         st.session_state.selected_appora_app_id = None
 
         st.rerun()
+
+    if is_admin:
+        st.divider()
+        with st.expander("🧪 Razorpay Test Checkout (Admin only)", expanded=False):
+            st.warning(
+                "Sirf staging Test Mode ke liye. ₹9 test payment verify hoga, "
+                "lekin credits, app purchase, edit ya subscription activate nahi honge."
+            )
+            if st.button("Create ₹9 Mini Test Order", key="appora_create_razorpay_test_order"):
+                try:
+                    test_order = create_razorpay_test_order(
+                        "topup_mini",
+                        st.session_state.access_token
+                    )
+                    st.session_state["appora_pending_test_order"] = test_order
+                    st.success("Test order create ho gaya. Ab neeche Pay button dabayein.")
+                except Exception as error:
+                    st.error(f"Test order create nahi hua: {error}")
+
+            pending_test_order = st.session_state.get("appora_pending_test_order")
+            if pending_test_order:
+                render_razorpay_test_checkout(
+                    pending_test_order,
+                    st.session_state.access_token,
+                    current_user_email
+                )
+                if st.button("Clear test order", key="appora_clear_razorpay_test_order"):
+                    st.session_state.pop("appora_pending_test_order", None)
+                    st.rerun()
 
     st.divider()
 
