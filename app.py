@@ -322,17 +322,17 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
           if (!response || !response.ok || !result || !result.verified) {{
             throw new Error((result && result.error) || "Payment verification failed");
           }}
-          const fulfillment = result.fulfillment || {};
-          if (fulfillment.pending) {
+          const fulfillment = result.fulfillment || {{}};
+          if (fulfillment.pending) {{
             status.textContent = "Payment verified. Product activation is pending; do not pay again. Refresh Billing & Credits or contact support.";
             status.style.color = "#b45309";
-          } else if (fulfillment.eligible === false) {
+          }} else if (fulfillment.eligible === false) {{
             status.textContent = "This is an older Staging test order. It was verified but is not eligible for new credit or product grants.";
             status.style.color = "#b45309";
-          } else {
+          }} else {{
             status.textContent = "Payment verified and Staging product fulfilment completed. Refresh Billing & Credits to see your updated balance or entitlement.";
             status.style.color = "#087443";
-          }
+          }}
           retryButton.style.display = "none";
         }} catch (error) {{
           if (simulation && error.message === "Order not found for this account") {{
