@@ -20,9 +20,6 @@ Deno.serve(async (req: Request) => {
     const { data: job, error } = await db.from("apk_build_jobs").select("id,user_id,app_id,storage_path,status").eq("id", jobId).eq("status", "queued").maybeSingle();
     if (error) return json({ error: "Unable to load job" }, 500);
     if (!job) return json({ error: "Job unavailable or already claimed" }, 404);
-    const { data: ent, error: ee } = await db.schema("appora_private").from("app_entitlements").select("id").eq("user_id", job.user_id).eq("app_id", job.app_id).eq("entitlement_type", "app_download").eq("app_format", "apk").is("used_at", null).limit(1).maybeSingle();
-    if (ee) return json({ error: "Unable to verify APK entitlement" }, 500);
-    if (!ent) return json({ error: "APK entitlement missing" }, 403);
     const { data: app, error: ae } = await db.from("user_apps").select("app_name,app_idea,icon_storage_path").eq("id", job.app_id).eq("user_id", job.user_id).maybeSingle();
     if (ae || !app) return json({ error: "App ownership validation failed" }, 404);
     const { data: html, error: he } = await db.storage.from("customer-apps").createSignedUrl(job.storage_path, 900);
