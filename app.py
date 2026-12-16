@@ -198,6 +198,27 @@ def get_billing_summary(access_token):
     return result.get("summary") or {}
 
 
+def complete_paid_app_edit(app_id, app_format, html_content, access_token):
+    """Atomically save an updated app and consume one matching paid edit entitlement."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/complete-app-edit",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        json={"app_id": app_id, "app_format": app_format, "html_content": html_content},
+        timeout=45,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok or not result.get("ok"):
+        raise RuntimeError(result.get("error") or f"Paid edit error ({response.status_code})")
+    return result
+
+
 def render_razorpay_test_checkout(order, access_token, customer_email):
     """Render a browser-side Razorpay Checkout with retryable server verification."""
     product_names = {
@@ -1720,6 +1741,7 @@ else:
 
     st.divider()
     st.markdown("### 💳 Billing & Credits")
+    billing_summary = {}
     try:
         billing_summary = get_billing_summary(st.session_state.access_token)
         st.metric("Available credits", int(billing_summary.get("balance") or 0))
@@ -1731,6 +1753,13 @@ else:
                 st.write(f"- {subscription.get('plan_code', '').replace('_', ' ').title()} — valid until {end_date}")
         else:
             st.caption("No active subscription.")
+        customer_entitlements = billing_summary.get("entitlements") or []
+        if customer_entitlements:
+            st.markdown("**Purchased app access / edit packs**")
+            for entitlement in customer_entitlements:
+                label = "Download" if entitlement.get("entitlement_type") == "app_download" else "Paid edit"
+                used_text = " (used)" if entitlement.get("used_at") else ""
+                st.write(f"- {label} — {str(entitlement.get('app_format', '')).upper()}{used_text}")
         recent_payments = billing_summary.get("recent_payments") or []
         if recent_payments:
             with st.expander("Recent payment history", expanded=False):
@@ -1742,6 +1771,27 @@ else:
                     )
     except Exception as billing_error:
         st.warning(f"Billing summary abhi load nahi ho paaya: {billing_error}")
+
+    billing_entitlements = billing_summary.get("entitlements") or []
+    html_download_app_ids = {
+        item.get("app_id") for item in billing_entitlements
+        if item.get("entitlement_type") == "app_download" and item.get("app_format") == "html"
+    }
+    apk_download_app_ids = {
+        item.get("app_id") for item in billing_entitlements
+        if item.get("entitlement_type") == "app_download" and item.get("app_format") == "apk"
+    }
+    html_edit_app_ids = {
+        item.get("app_id") for item in billing_entitlements
+        if item.get("entitlement_type") == "app_edit" and item.get("app_format") == "html" and not item.get("used_at")
+    }
+    apk_edit_app_ids = {
+        item.get("app_id") for item in billing_entitlements
+        if item.get("entitlement_type") == "app_edit" and item.get("app_format") == "apk" and not item.get("used_at")
+    }
+
+    if st.button("Refresh billing and app access", key="appora_refresh_billing"):
+        st.rerun()
 
     product_choices = {
         "topup_mini": "Mini top-up — 20 credits — ₹9",
@@ -2007,13 +2057,26 @@ Mandatory APPORA login and cloud-data requirements:
     if st.session_state.generated_html:
         st.divider()
         st.markdown("### ✏️ Edit Your App")
+        selected_edit_format = st.selectbox(
+            "Paid edit format",
+            options=["html", "apk"],
+            format_func=lambda value: "HTML edit — ₹19" if value == "html" else "APK edit — ₹49",
+            key="appora_paid_edit_format",
+        )
+        selected_edit_app_id = st.session_state.get("selected_app_id")
+        has_paid_edit = (
+            selected_edit_app_id in html_edit_app_ids if selected_edit_format == "html"
+            else selected_edit_app_id in apk_edit_app_ids
+        ) if selected_edit_app_id else False
+        if not has_paid_edit:
+            st.caption("Is format ke liye pehle paid edit pack khareedein. Har AI modification ek paid edit use karega.")
         edit_request = st.text_area(
             "App mein kya badalna hai?",
             placeholder="Example: Login page add karo, button ka colour badlo, sales report feature jodo...",
             key="appora_edit_request",
             height=100
         )
-        if st.button("💾 Apply Changes", key="apply_appora_edit"):
+        if st.button("💾 Apply Changes", key="apply_appora_edit", disabled=not has_paid_edit):
             if not edit_request.strip():
                 st.warning("Pehle batayein ki app mein kya change karna hai.")
             else:
@@ -2072,22 +2135,12 @@ Ensure every visible button and form works.
                                     st.session_state.generated_app_name
                                 )
                             if st.session_state.selected_app_id:
-                                updated_app = (
-                                    supabase.table("user_apps")
-                                    .update({
-                                        "html_content": updated_html,
-                                        "updated_at": datetime.now(timezone.utc).isoformat()
-                                    })
-                                    .eq("id", st.session_state.selected_app_id)
-                                    .eq("user_id", current_user_id)
-                                    .select("id")
-                                    .execute()
+                                complete_paid_app_edit(
+                                    st.session_state.selected_app_id,
+                                    selected_edit_format,
+                                    updated_html,
+                                    st.session_state.access_token,
                                 )
-                                if not updated_app.data:
-                                    raise RuntimeError(
-                                        "Badlav screen par hue, lekin latest version database mein save nahi hua. "
-                                        "App ko dobara kholkar check karein."
-                                    )
 
                                 refreshed_apps = (
                                     supabase.table("user_apps")
@@ -2111,13 +2164,18 @@ Ensure every visible button and form works.
             scrolling=True
         )
         safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", st.session_state.generated_app_name).strip("_") or "APPORA_App"
+        current_app_id = st.session_state.get("selected_app_id")
+        current_html_download_allowed = current_app_id in html_download_app_ids if current_app_id else False
         st.download_button(
-            "📥 Download My App",
+            "📥 Download My App (HTML)",
             data=st.session_state.generated_html.encode("utf-8"),
             file_name=f"{safe_name}.html",
             mime="text/html",
-            key="download_generated_app"
+            key="download_generated_app",
+            disabled=not current_html_download_allowed
         )
+        if not current_html_download_allowed:
+            st.caption("HTML download unlock karne ke liye Billing & Credits mein is app ka HTML purchase karein (₹49).")
 
     # MY APPS
     st.divider()
@@ -2194,16 +2252,23 @@ Ensure every visible button and form works.
                             saved_appora_id,
                             app.get("app_name") or "Your App"
                         )
+                    can_download_saved_html = app_id in html_download_app_ids
                     st.download_button(
-                        "📥 Download",
+                        "📥 Download HTML",
                         data=download_html.encode("utf-8"),
                         file_name=f"{safe_saved_name}.html",
                         mime="text/html",
-                        key=f"download_saved_app_{app_id}"
+                        key=f"download_saved_app_{app_id}",
+                        disabled=not can_download_saved_html
                     )
+                    if not can_download_saved_html:
+                        st.caption("HTML download ke liye ₹49 purchase required hai.")
 
                 with apk_col:
-                    if st.button("📦 Build APK", key=f"build_customer_apk_{app_id}"):
+                    can_build_saved_apk = app_id in apk_download_app_ids
+                    if not can_build_saved_apk:
+                        st.caption("APK build/download ke liye ₹149 purchase required hai.")
+                    if st.button("📦 Build APK", key=f"build_customer_apk_{app_id}", disabled=not can_build_saved_apk):
                         try:
                             with st.spinner("Aapki app ki APK build request bhej rahe hain..."):
                                 build_result = call_customer_apk_function(
