@@ -377,9 +377,13 @@ def render_verify_callback_diagnostic(access_token):
       <button id="appora-failure-callback-simulation" style="background:#b45309;color:white;border:0;border-radius:8px;padding:12px 14px;font-weight:700;max-width:100%;white-space:normal;line-height:1.35">
         Simulate payment.failed callback (no payment)
       </button>
+      <button id="appora-razorpay-sdk-check" style="background:#1d4ed8;color:white;border:0;border-radius:8px;padding:12px 14px;font-weight:700;max-width:100%;white-space:normal;line-height:1.35">
+        Check Razorpay SDK loaded (no order/payment)
+      </button>
       </div>
       <div id="appora-callback-diagnostic-status" role="status" aria-live="polite" style="display:block;box-sizing:border-box;width:100%;min-height:76px;margin-top:14px;padding:12px;border:1px solid #94a3b8;border-radius:9px;background:#f8fafc;color:#172033;font-size:14px;line-height:1.5;white-space:normal;overflow-wrap:anywhere">All checks use deliberately fake IDs. They do not open Razorpay, create an order, charge money, or grant credits.</div>
     </div>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
     <script>
     (() => {{
       const accessToken = {auth_json};
@@ -389,6 +393,18 @@ def render_verify_callback_diagnostic(access_token):
       const simulateButton = document.getElementById("appora-callback-simulation");
       const status = document.getElementById("appora-callback-diagnostic-status");
       const failureSimulationButton = document.getElementById("appora-failure-callback-simulation");
+      const sdkCheckButton = document.getElementById("appora-razorpay-sdk-check");
+      sdkCheckButton.addEventListener("click", () => {{
+        const sdk = window.Razorpay;
+        if (typeof sdk === "function" && sdk.prototype &&
+            typeof sdk.prototype.open === "function" && typeof sdk.prototype.on === "function") {{
+          status.textContent = "Razorpay Checkout SDK loaded successfully. Constructor and open/on methods are available. No order was created, Checkout was not opened, and no payment was attempted. Live success/failure events are not tested by this check.";
+          status.style.color = "#087443";
+        }} else {{
+          status.textContent = "Razorpay Checkout SDK is not ready or its expected methods are unavailable. No order or payment was attempted. Refresh and try again.";
+          status.style.color = "#b45309";
+        }}
+      }});
 
       async function simulatedPaymentFailedHandler(event) {{
         const error = event && event.error ? event.error : {{}};
