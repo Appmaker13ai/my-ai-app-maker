@@ -34,33 +34,23 @@ st.text(
 
 st.subheader("APPORA AI Pricing")
 st.caption(
-    "HTML ₹49 and Android APK ₹149 are one-time per-app prices. After a verified "
-    "purchase, the same app and same format can be downloaded again without "
-    "paying again; the other format is a separate purchase."
+    "App Generation aur AI edits Credits se chalenge. HTML download free hai. "
+    "Android APK build par 100 Credits lagenge; same app version ki APK dobara "
+    "download karne par extra Credits nahi lagenge."
 )
 
-with st.expander("App edit prices", expanded=False):
+with st.expander("App creation and download rules", expanded=False):
     st.markdown("""
-    | App format being edited | Price per edit |
+    | Service | Charge |
     |---|---:|
-    | HTML app | ₹19 |
-    | Android APK | ₹49 |
+    | HTML download | Free |
+    | Android APK build | 100 Credits per new app version |
+    | Same APK re-download | Free |
     """)
     st.caption(
-        "Each requested AI modification is charged separately after payment verification. "
-        "After an HTML edit payment (₹19), the updated HTML file is available to download; "
-        "after an APK edit payment (₹49), the updated APK file is available to download. "
-        "The edit payment unlocks only that same format. Re-downloading that updated "
-        "format later is free; the other format requires its own purchase."
+        "Failed APK builds are refunded automatically. A new APK build is charged "
+        "only when the app content has changed since the previous successful build."
     )
-
-with st.expander("App download prices", expanded=False):
-    st.markdown("""
-    | App format | Price |
-    |---|---:|
-    | HTML app | ₹49 one time per app |
-    | Android APK | ₹149 one time per app |
-    """)
 
 with st.expander("Credit top-up packs", expanded=True):
     st.markdown("""
@@ -2233,18 +2223,13 @@ Ensure every visible button and form works.
             scrolling=True
         )
         safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", st.session_state.generated_app_name).strip("_") or "APPORA_App"
-        current_app_id = st.session_state.get("selected_app_id")
-        current_html_download_allowed = current_app_id in html_download_app_ids if current_app_id else False
         st.download_button(
             "📥 Download My App (HTML)",
             data=st.session_state.generated_html.encode("utf-8"),
             file_name=f"{safe_name}.html",
             mime="text/html",
             key="download_generated_app",
-            disabled=not current_html_download_allowed
         )
-        if not current_html_download_allowed:
-            st.caption("HTML download unlock karne ke liye Billing & Credits mein is app ka HTML purchase karein (₹49).")
 
     # MY APPS
     st.divider()
@@ -2321,23 +2306,17 @@ Ensure every visible button and form works.
                             saved_appora_id,
                             app.get("app_name") or "Your App"
                         )
-                    can_download_saved_html = app_id in html_download_app_ids
                     st.download_button(
                         "📥 Download HTML",
                         data=download_html.encode("utf-8"),
                         file_name=f"{safe_saved_name}.html",
                         mime="text/html",
                         key=f"download_saved_app_{app_id}",
-                        disabled=not can_download_saved_html
                     )
-                    if not can_download_saved_html:
-                        st.caption("HTML download ke liye ₹49 purchase required hai.")
 
                 with apk_col:
-                    can_build_saved_apk = app_id in apk_download_app_ids
-                    if not can_build_saved_apk:
-                        st.caption("APK build/download ke liye ₹149 purchase required hai.")
-                    if st.button("📦 Build APK", key=f"build_customer_apk_{app_id}", disabled=not can_build_saved_apk):
+                    st.caption("New APK build: 100 Credits. Same app version ki re-download free.")
+                    if st.button("📦 Build / Get APK", key=f"build_customer_apk_{app_id}"):
                         try:
                             with st.spinner("Aapki app ki APK build request bhej rahe hain..."):
                                 build_result = call_customer_apk_function(
