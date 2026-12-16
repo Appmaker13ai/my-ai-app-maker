@@ -37,6 +37,18 @@ st.caption(
     "paying again; the other format is a separate purchase."
 )
 
+with st.expander("App edit prices", expanded=False):
+    st.markdown("""
+    | App format being edited | Price per edit |
+    |---|---:|
+    | HTML app | ₹19 |
+    | Android APK | ₹49 |
+    """)
+    st.caption(
+        "Each requested AI modification is charged separately after payment "
+        "verification. Re-downloading the same previously purchased format remains free."
+    )
+
 with st.expander("App download prices", expanded=False):
     st.markdown("""
     | App format | Price |
