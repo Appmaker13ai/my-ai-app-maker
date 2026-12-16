@@ -1367,6 +1367,34 @@ else:
                     st.session_state.pop("appora_pending_test_order", None)
                     st.rerun()
 
+            st.markdown("**Existing captured test payment ko reconcile karein**")
+            reconcile_order_id = st.text_input(
+                "Razorpay Order ID",
+                value="order_UCaxVhWxN38qWL",
+                key="appora_reconcile_order_id",
+            )
+            reconcile_payment_id = st.text_input(
+                "Razorpay Payment ID",
+                value="pay_UCayzKV6QioV9u",
+                key="appora_reconcile_payment_id",
+            )
+            if st.button("Verify existing ₹9 test payment", key="appora_reconcile_test_payment"):
+                try:
+                    result = call_customer_apk_function(
+                        "reconcile-test-payment",
+                        {
+                            "razorpay_order_id": reconcile_order_id.strip(),
+                            "razorpay_payment_id": reconcile_payment_id.strip(),
+                        },
+                    )
+                    if result.get("verified"):
+                        st.success("Razorpay Test Mode payment provider API se confirm ho gayi.")
+                        st.json(result)
+                    else:
+                        st.error(result.get("error", "Payment verify nahi hui."))
+                except Exception as error:
+                    st.error(f"Reconciliation failed: {error}")
+
     st.divider()
 
     st.markdown("### 🛠️ Create Your App")
