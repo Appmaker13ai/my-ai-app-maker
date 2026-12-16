@@ -363,7 +363,8 @@ def render_verify_callback_diagnostic(access_token):
     url_json = json.dumps(st.secrets["SUPABASE_URL"].rstrip("/")).replace("</", "<\\/")
     key_json = json.dumps(st.secrets["SUPABASE_PUBLISHABLE_KEY"]).replace("</", "<\\/")
     html = f"""
-    <div style="font-family:Arial,sans-serif;padding:8px 0;color:#172033">
+    <div style="font-family:Arial,sans-serif;padding:8px 0 14px;color:#172033;width:100%;box-sizing:border-box">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:stretch">
       <button id="appora-callback-diagnostic" style="background:#475569;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700">
         Test verification connection (no payment)
       </button>
@@ -373,10 +374,11 @@ def render_verify_callback_diagnostic(access_token):
       <button id="appora-captured-fallback-diagnostic" style="background:#7c3aed;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin:8px 0 0">
         Test captured-payment fallback (no payment)
       </button>
-      <button id="appora-failure-callback-simulation" style="background:#b45309;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin:8px 0 0 8px">
+      <button id="appora-failure-callback-simulation" style="background:#b45309;color:white;border:0;border-radius:8px;padding:12px 14px;font-weight:700;max-width:100%;white-space:normal;line-height:1.35">
         Simulate payment.failed callback (no payment)
       </button>
-      <p id="appora-callback-diagnostic-status" role="status" aria-live="polite">All checks use deliberately fake IDs. They do not open Razorpay, create an order, charge money, or grant credits.</p>
+      </div>
+      <div id="appora-callback-diagnostic-status" role="status" aria-live="polite" style="display:block;box-sizing:border-box;width:100%;min-height:76px;margin-top:14px;padding:12px;border:1px solid #94a3b8;border-radius:9px;background:#f8fafc;color:#172033;font-size:14px;line-height:1.5;white-space:normal;overflow-wrap:anywhere">All checks use deliberately fake IDs. They do not open Razorpay, create an order, charge money, or grant credits.</div>
     </div>
     <script>
     (() => {{
@@ -533,7 +535,7 @@ def render_verify_callback_diagnostic(access_token):
     }})();
     </script>
     """
-    components.html(html, height=225, scrolling=False)
+    components.html(html, height=470, scrolling=True)
 
 
 # -------------------------------
