@@ -456,8 +456,8 @@ def render_verify_callback_diagnostic(access_token):
               "Content-Type": "application/json"
             }},
             body: JSON.stringify({{
-              razorpay_order_id: "orderAPPORADIAGNOSTIC001",
-              razorpay_payment_id: "payAPPORADIAGNOSTIC001"
+              razorpay_order_id: "order_APPORADIAGNOSTIC001",
+              razorpay_payment_id: "pay_APPORADIAGNOSTIC001"
             }})
           }});
           let result = {{}};
