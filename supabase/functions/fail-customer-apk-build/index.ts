@@ -17,8 +17,8 @@ Deno.serve(async (req: Request) => {
     const url = Deno.env.get("SUPABASE_URL"), key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !key) return json({ error: "Server configuration unavailable" }, 500);
     const db = createClient(url, key, { auth: { persistSession: false } });
-    const { data, error } = await db.from("apk_build_jobs").update({ status: "failed", error_code: "github_workflow_failed", updated_at: new Date().toISOString() }).eq("id", id).eq("status", "building").eq("github_run_id", Number(runId)).select("id").maybeSingle();
-    if (error) return json({ error: "Unable to update build status" }, 500);
-    return json({ status: data ? "failed" : "unchanged", job_id: id });
+    const { data, error } = await db.rpc("fail_customer_apk_build_job", { p_job_id: id, p_error_code: "github_workflow_failed" });
+    if (error || !data?.ok) return json({ error: "Unable to finalize failed build and refund Credits" }, 500);
+    return json({ status: data.status, job_id: id, credits_refunded: data.refunded === true });
   } catch (_e) { return json({ error: "Unexpected server error" }, 500); }
 });
