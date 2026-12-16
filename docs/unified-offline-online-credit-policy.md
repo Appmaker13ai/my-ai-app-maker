@@ -23,14 +23,21 @@ Do not create separate Offline and Online editions, app variants, subscriptions,
 
 The word “Offline-capable” describes local operation; it does not mean an offline-only edition. The same app can also use eligible Online features.
 
-### One-time credit top-ups
+### One-time credit top-ups (approved 2026-12-16)
 | Pack | Credits | Price |
 |---|---:|---:|
-| Starter | 100 | ₹49 |
-| Standard | 250 | ₹99 |
-| Premium | 600 | ₹199 |
+| Mini | 20 | ₹9 |
+| Starter | 50 | ₹19 |
+| Smart | 100 | ₹49 |
 
-Top-up credits are valid for 12 months.
+Top-up packs cost no more than ₹49. Their expiry is calculated separately for each successfully paid grant using the trusted server timestamp:
+
+- If the customer has an active **monthly** subscription, the top-up expires at the later of the verified current monthly-period end or 7 days after the top-up grant.
+- If there is no active monthly subscription, the top-up expires 7 days after the grant.
+- Formula with an active monthly subscription: `max(monthly_period_end, topup_granted_at + 7 days)`.
+- Example: 2 days left on the monthly plan means the top-up remains valid for 7 days; 30 days left means it remains valid until the monthly period ends.
+- Store the resulting absolute UTC `expires_at` on that individual credit grant. Derive the subscription end from verified payment-provider state, never from the client.
+- This approved rule explicitly covers monthly subscriptions. Yearly-subscription top-up expiry remains undecided and must not be inferred.
 
 ### Monthly credit plans
 | Plan | Monthly price | Regular credits | Bonus credits |
