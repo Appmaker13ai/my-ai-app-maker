@@ -23,6 +23,19 @@ Do not create separate Offline and Online editions, app variants, subscriptions,
 
 The word “Offline-capable” describes local operation; it does not mean an offline-only edition. The same app can also use eligible Online features.
 
+### Repeat-download entitlement (approved 2026-12-16)
+
+A successful one-time payment grants a permanent repeat-download entitlement for that specific app and purchased format:
+
+- After paying ₹49 for an app's HTML download, the customer may download that same app in HTML again without paying again, as many times as needed.
+- After paying ₹149 for an app's Android APK, the customer may download that same app's APK again without paying again, as many times as needed.
+- The entitlement remains attached to the customer's account and app, so it is available after changing or replacing a device, reinstalling, or deleting the local copy.
+- HTML and APK are separate format entitlements. Paying for HTML does not unlock APK generation/download; paying for APK does not unlock HTML unless that format has also been purchased.
+- Re-downloading an already purchased format must not create a new charge. A new app or a different format requires its own applicable one-time purchase.
+- The entitlement must be checked server-side against a verified, successful payment record. Never trust a client-side “paid” flag.
+
+**Implementation status:** This is an approved product rule, not yet enforced by the payment system. Until Razorpay order creation, server-side payment verification, and per-app/per-format entitlement storage are implemented and tested, do not claim that paid entitlements are live.
+
 ### One-time credit top-ups (approved 2026-12-16)
 | Pack | Credits | Price |
 |---|---:|---:|
