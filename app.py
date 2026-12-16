@@ -217,6 +217,7 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
     }
     product_name = product_names.get(order.get("product_code"), "APPORA purchase")
     amount_rupees = int(order["amount"]) / 100
+    amount_label = f"{amount_rupees:.2f}"
     checkout_config = {
         "key": order["key_id"],
         "amount": order["amount"],
@@ -233,10 +234,10 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
     key_json = json.dumps(st.secrets["SUPABASE_PUBLISHABLE_KEY"]).replace("</", "<\\/")
     html = f"""
     <div style="font-family:Arial,sans-serif;padding:12px;color:#172033">
-      <p><b>Staging Test Mode only</b> — ${product_name}; ₹${amount_rupees.toFixed(2).
+      <p><b>Staging Test Mode only</b> — ${product_name}; ₹${amount_label}.
       A newly verified test payment grants this selected product to this Staging account.</p>
       <button id="appora-pay" style="background:#2563eb;color:white;border:0;border-radius:8px;padding:12px 20px;font-weight:700">
-        Pay ₹${amount_rupees.toFixed(2) Test Order
+        Pay ₹${amount_label} Test Order
       </button>
       <button id="appora-retry-verify" style="display:none;margin-left:8px;background:#0f766e;color:white;border:0;border-radius:8px;padding:12px 16px;font-weight:700">
         Retry verification only
