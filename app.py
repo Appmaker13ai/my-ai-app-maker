@@ -291,6 +291,64 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
     """
     components.html(html, height=230, scrolling=False)
 
+def render_verify_callback_diagnostic(access_token):
+    """Exercise the browser-to-Edge-Function verification path without creating or paying an order."""
+    auth_json = json.dumps(access_token).replace("</", "<\\/")
+    url_json = json.dumps(st.secrets["SUPABASE_URL"].rstrip("/")).replace("</", "<\\/")
+    key_json = json.dumps(st.secrets["SUPABASE_PUBLISHABLE_KEY"]).replace("</", "<\\/")
+    html = f"""
+    <div style="font-family:Arial,sans-serif;padding:8px 0;color:#172033">
+      <button id="appora-callback-diagnostic" style="background:#475569;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700">
+        Test verification connection (no payment)
+      </button>
+      <p id="appora-callback-diagnostic-status" role="status" aria-live="polite">This safe check sends a deliberately fake order ID. It does not open Razorpay, create an order, or charge money.</p>
+    </div>
+    <script>
+    (() => {{
+      const accessToken = {auth_json};
+      const supabaseUrl = {url_json};
+      const publishableKey = {key_json};
+      const button = document.getElementById("appora-callback-diagnostic");
+      const status = document.getElementById("appora-callback-diagnostic-status");
+      button.addEventListener("click", async () => {{
+        button.disabled = true;
+        status.textContent = "Checking secure verification endpoint...";
+        try {{
+          const response = await fetch(supabaseUrl + "/functions/v1/verify-payment", {{
+            method: "POST",
+            headers: {{
+              "apikey": publishableKey,
+              "Authorization": "Bearer " + accessToken,
+              "Content-Type": "application/json"
+            }},
+            body: JSON.stringify({{
+              razorpay_order_id: "order_appora_callback_diagnostic_no_payment",
+              razorpay_payment_id: "pay_appora_callback_diagnostic_no_payment",
+              razorpay_signature: "0".repeat(64)
+            }})
+          }});
+          let result = {{}};
+          try {{ result = await response.json(); }} catch (_) {{}}
+          if (response.status === 404 && result.error === "Order not found for this account") {{
+            status.textContent = "Connection test passed: browser reached verify-payment, login was accepted, and the fake order was safely rejected. No payment/order/credits changed.";
+            status.style.color = "#087443";
+          }} else {{
+            status.textContent = "Connection test did not pass (HTTP " + response.status + "): " + (result.error || "Unexpected response") + ". No payment was attempted.";
+            status.style.color = "#b45309";
+          }}
+        }} catch (error) {{
+          status.textContent = "Connection test could not reach the verification service: " + (error.message || "Network error") + ". No payment was attempted.";
+          status.style.color = "#b45309";
+        }} finally {{
+          button.disabled = false;
+        }}
+      }});
+    }})();
+    </script>
+    """
+    components.html(html, height=145, scrolling=False)
+
+
 # -------------------------------
 # GEMINI USAGE METERING (MEASUREMENT ONLY)
 # -------------------------------
@@ -1392,6 +1450,8 @@ else:
                 "Sirf staging Test Mode ke liye. ₹9 test payment verify hoga, "
                 "lekin credits, app purchase, edit ya subscription activate nahi honge."
             )
+            render_verify_callback_diagnostic(st.session_state.access_token)
+
             if st.button("Create ₹9 Mini Test Order", key="appora_create_razorpay_test_order"):
                 try:
                     test_order = create_razorpay_test_order(
