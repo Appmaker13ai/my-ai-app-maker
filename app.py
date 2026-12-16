@@ -66,9 +66,8 @@ with st.expander("Credit top-up packs", expanded=True):
     st.markdown("""
     | Pack | Credits | Price |
     |---|---:|---:|
-    | Mini | 20 | ₹9 |
-    | Starter | 50 | ₹19 |
-    | Smart | 100 | ₹49 |
+    | ₹29 Pack | 50 | ₹29 |
+    | ₹49 Pack | 100 | ₹49 |
     """)
     st.caption(
         "Top-up validity: with an active monthly subscription, until the later "
@@ -249,7 +248,9 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
         "app_apk": "Android APK purchase",
         "edit_html": "HTML app edit",
         "edit_apk": "Android APK edit",
-        "topup_mini": "Mini top-up — 20 credits",
+        "topup_mini": "Legacy Mini top-up — 20 credits",
+        "topup_29": "₹29 top-up — 50 credits",
+        "topup_49": "₹49 top-up — 100 credits",
         "topup_starter": "Starter top-up — 50 credits",
         "topup_smart": "Smart top-up — 100 credits",
         "monthly_basic": "Monthly Basic — 300 + 20 bonus credits",
@@ -1852,9 +1853,8 @@ else:
         st.rerun()
 
     product_choices = {
-        "topup_mini": "Mini top-up — 20 credits — ₹9",
-        "topup_starter": "Starter top-up — 50 credits — ₹19",
-        "topup_smart": "Smart top-up — 100 credits — ₹49",
+        "topup_29": "₹29 top-up — 50 credits",
+        "topup_49": "₹49 top-up — 100 credits",
         "monthly_basic": "Monthly Basic — 300 + 20 bonus — ₹99",
         "monthly_pro": "Monthly Pro — 800 + 50 bonus — ₹199",
         "monthly_business": "Monthly Business — 2,000 + 100 bonus — ₹399",
@@ -1936,10 +1936,10 @@ else:
                 except Exception as error:
                     st.error(f"Configuration check failed: {error}")
 
-            if st.button("Create ₹9 Mini Test Order", key="appora_create_razorpay_test_order"):
+            if st.button("Create ₹29 Top-up Test Order", key="appora_create_razorpay_test_order"):
                 try:
                     test_order = create_razorpay_test_order(
-                        "topup_mini",
+                        "topup_29",
                         st.session_state.access_token
                     )
                     st.session_state["appora_pending_test_order"] = test_order
