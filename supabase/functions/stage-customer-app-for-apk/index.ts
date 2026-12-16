@@ -16,22 +16,47 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => null), appId = body?.app_id;
     if (typeof appId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(appId)) return json({ error: "Valid app_id required" }, 400);
     const admin = createClient(url, service, { auth: { persistSession: false } });
-    const { data: app, error: appError } = await admin.from("user_apps").select("id,app_name,html_content").eq("id", appId).eq("user_id", user.user.id).maybeSingle();
+    const { data: app, error: appError } = await admin.from("user_apps").select("id,app_name,html_content,updated_at").eq("id", appId).eq("user_id", user.user.id).maybeSingle();
     if (appError) return json({ error: "Unable to verify app ownership" }, 500);
     if (!app || typeof app.html_content !== "string" || app.html_content.length < 20) return json({ error: "App not found or HTML invalid" }, 404);
-    const { data: entitlement, error: entError } = await admin.schema("appora_private").from("app_entitlements").select("id").eq("user_id", user.user.id).eq("app_id", appId).eq("entitlement_type", "app_download").eq("app_format", "apk").is("used_at", null).limit(1).maybeSingle();
-    if (entError) return json({ error: "Unable to verify APK purchase" }, 500);
-    if (!entitlement) return json({ error: "APK purchase required before building" }, 403);
-    const storagePath = `${user.user.id}/${app.id}/index.html`;
-    const { error: uploadError } = await admin.storage.from("customer-apps").upload(storagePath, new Blob([app.html_content], { type: "text/html;charset=utf-8" }), { contentType: "text/html; charset=utf-8", cacheControl: "300", upsert: true });
+
+    // A completed APK for this exact app revision is reusable at no extra cost.
+    const { data: reusable, error: reuseError } = await admin.from("apk_build_jobs")
+      .select("id,status,app_id").eq("user_id", user.user.id).eq("app_id", appId)
+      .eq("app_updated_at", app.updated_at).in("status", ["queued", "building", "completed"])
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (reuseError) return json({ error: "Unable to check existing APK build" }, 500);
+    if (reusable) return json({ status: reusable.status, job_id: reusable.id, app_id: app.id, app_name: app.app_name, reused: true }, 200);
+
+    const jobId = crypto.randomUUID();
+    const storagePath = `${user.user.id}/${app.id}/${jobId}/index.html`;
+    const { error: uploadError } = await admin.storage.from("customer-apps").upload(
+      storagePath,
+      new Blob([app.html_content], { type: "text/html;charset=utf-8" }),
+      { contentType: "text/html; charset=utf-8", cacheControl: "300", upsert: false }
+    );
     if (uploadError) return json({ error: "Unable to stage app for APK build" }, 500);
-    const { data: job, error: jobError } = await admin.from("apk_build_jobs").insert({ user_id: user.user.id, app_id: app.id, storage_path: storagePath, status: "queued" }).select("id").single();
-    if (jobError || !job) return json({ error: "Unable to create APK build job" }, 500);
-    const dispatch = await fetch("https://api.github.com/repos/apporaai/appora-ai/actions/workflows/customer-apk-build-staging.yml/dispatches", { method: "POST", headers: { Authorization: `Bearer ${gh}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" }, body: JSON.stringify({ ref: "staging/appora-staging", inputs: { job_id: job.id } }) });
-    if (!dispatch.ok) {
-      await admin.from("apk_build_jobs").update({ status: "failed", error_code: "workflow_dispatch_failed", updated_at: new Date().toISOString() }).eq("id", job.id);
-      return json({ error: "Unable to start Staging APK build" }, 502);
+
+    const { data: created, error: createError } = await admin.rpc("create_customer_apk_build_job", {
+      p_job_id: jobId, p_user_id: user.user.id, p_app_id: app.id,
+      p_storage_path: storagePath, p_app_updated_at: app.updated_at, p_credits: 100
+    });
+    if (createError || !created?.ok) {
+      await admin.storage.from("customer-apps").remove([storagePath]);
+      const insufficient = created?.reason === "insufficient_credits";
+      return json({ error: insufficient ? "APK build ke liye 100 Credits chahiye." : "Unable to reserve APK build Credits", balance: created?.balance ?? null }, insufficient ? 402 : 500);
     }
-    return json({ status: "queued", job_id: job.id, app_id: app.id, app_name: app.app_name }, 202);
+
+    const dispatch = await fetch("https://api.github.com/repos/apporaai/appora-ai/actions/workflows/customer-apk-build-staging.yml/dispatches", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${gh}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: "staging/appora-staging", inputs: { job_id: jobId } })
+    });
+    if (!dispatch.ok) {
+      await admin.rpc("fail_customer_apk_build_job", { p_job_id: jobId, p_error_code: "workflow_dispatch_failed" });
+      await admin.storage.from("customer-apps").remove([storagePath]);
+      return json({ error: "Unable to start APK build. 100 Credits refund kar diye gaye hain." }, 502);
+    }
+    return json({ status: "queued", job_id: jobId, app_id: app.id, app_name: app.app_name, credits_charged: 100, balance: created.balance }, 202);
   } catch (_e) { return json({ error: "Unexpected server error" }, 500); }
 });
