@@ -135,6 +135,27 @@ def call_customer_apk_function(function_name, payload):
 
 
 
+def check_razorpay_test_config(access_token):
+    """Read-only check; the Edge Function returns only safe boolean status fields."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/check-razorpay-config",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        json={},
+        timeout=30,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok:
+        raise RuntimeError(result.get("error") or f"Configuration check failed ({response.status_code})")
+    return result
+
+
 def create_razorpay_test_order(product_code, access_token):
     """Create a server-validated Razorpay Test Mode order."""
     response = requests.post(
@@ -1656,6 +1677,18 @@ else:
                 "lekin credits, app purchase, edit ya subscription activate nahi honge."
             )
             render_verify_callback_diagnostic(st.session_state.access_token)
+
+            if st.button("Check Razorpay Test Key (read-only)", key="appora_check_razorpay_test_config"):
+                try:
+                    config_status = check_razorpay_test_config(st.session_state.access_token)
+                    if config_status.get("test_mode"):
+                        st.success("Razorpay Test Mode key confirmed. No order or payment was created.")
+                    elif config_status.get("live_key_detected"):
+                        st.error("Live/non-test Razorpay key detected. Staging payment operations are blocked.")
+                    else:
+                        st.warning("Razorpay credentials are missing or incomplete.")
+                except Exception as error:
+                    st.error(f"Configuration check failed: {error}")
 
             if st.button("Create ₹9 Mini Test Order", key="appora_create_razorpay_test_order"):
                 try:
