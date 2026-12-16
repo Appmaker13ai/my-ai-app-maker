@@ -1996,11 +1996,11 @@ else:
                 st.warning("Aapki ek App Generation pehle se chal rahi hai. Kripya uske poora hone ka intezar karein.")
             else:
                 try:
-                                    api_key = st.secrets["GEMINI_API_KEY"]
-                                    appora_app_id = str(uuid.uuid4())
-                                    with st.spinner("APPORA AI aapka app bana raha hai..."):
-                                        client = genai.Client(api_key=api_key)
-                                        prompt = f"""
+                    api_key = st.secrets["GEMINI_API_KEY"]
+                    appora_app_id = str(uuid.uuid4())
+                    with st.spinner("APPORA AI aapka app bana raha hai..."):
+                        client = genai.Client(api_key=api_key)
+                        prompt = f"""
                     You are APPORA AI, an expert web app developer.
                     Create a complete, self-contained, mobile-friendly web application.
 
@@ -2030,70 +2030,70 @@ else:
                     - Before returning HTML, mentally trace and verify each flow: first login -> load list; add -> cloud save; reload -> cloud list; logout -> clear private UI; login again -> load same records; edit -> cloud update; delete -> cloud delete.
                     - Return one complete HTML document only, from <!DOCTYPE html> through </html>.
                     """
-                                        response = client.models.generate_content(
-                                            model="gemini-3.8-flash",
-                                            contents=prompt
-                                        )
-                                        record_gemini_usage(
-                                            response, current_user_id, "generate", appora_app_id
-                                        )
-                                        result = (response.text or "").strip()
-                                        result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
-                                        result = re.sub(r"\s*```\s*$", "", result)
-                                        match = re.search(
-                                            r"<!DOCTYPE\s+html\b.*?</html\s*>",
-                                            result,
-                                            re.IGNORECASE | re.DOTALL
-                                        )
-                                        if not match:
-                                            st.error("AI se poora HTML document nahi mila. Dobara try karein.")
-                                        else:
-                                            html = match.group(0).strip()
-                                            if "<body" not in html.lower() or "</body>" not in html.lower():
-                                                st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
-                                            else:
-                                                # Explicitly request the inserted row back from Supabase.
-                                                # This confirms that the database accepted and returned the saved app.
-                                                html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
-                                                saved_app = (
-                                                    supabase.table("user_apps")
-                                                    .insert({
-                                                        "user_id": current_user_id,
-                                                        "app_name": app_name.strip(),
-                                                        "app_idea": idea.strip(),
-                                                        "html_content": html,
-                                                        "appora_app_id": appora_app_id
-                                                    })
-                                                    .select("*")
-                                                    .execute()
-                                                )
+                        response = client.models.generate_content(
+                            model="gemini-3.8-flash",
+                            contents=prompt
+                        )
+                        record_gemini_usage(
+                            response, current_user_id, "generate", appora_app_id
+                        )
+                        result = (response.text or "").strip()
+                        result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
+                        result = re.sub(r"\s*```\s*$", "", result)
+                        match = re.search(
+                            r"<!DOCTYPE\s+html\b.*?</html\s*>",
+                            result,
+                            re.IGNORECASE | re.DOTALL
+                        )
+                        if not match:
+                            st.error("AI se poora HTML document nahi mila. Dobara try karein.")
+                        else:
+                            html = match.group(0).strip()
+                            if "<body" not in html.lower() or "</body>" not in html.lower():
+                                st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
+                            else:
+                                # Explicitly request the inserted row back from Supabase.
+                                # This confirms that the database accepted and returned the saved app.
+                                html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
+                                saved_app = (
+                                    supabase.table("user_apps")
+                                    .insert({
+                                        "user_id": current_user_id,
+                                        "app_name": app_name.strip(),
+                                        "app_idea": idea.strip(),
+                                        "html_content": html,
+                                        "appora_app_id": appora_app_id
+                                    })
+                                    .select("*")
+                                    .execute()
+                                )
 
-                                                if not saved_app.data:
-                                                    raise RuntimeError(
-                                                        "Supabase ne app save hone ki confirmation nahi di. "
-                                                        "Table permissions aur database connection check karna hoga."
-                                                    )
+                                if not saved_app.data:
+                                    raise RuntimeError(
+                                        "Supabase ne app save hone ki confirmation nahi di. "
+                                        "Table permissions aur database connection check karna hoga."
+                                    )
 
-                                                saved_row = saved_app.data[0]
-                                                st.session_state.generated_html = saved_row["html_content"]
-                                                st.session_state.generated_app_name = saved_row["app_name"]
-                                                st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
-                                                st.session_state.selected_app_id = saved_row["id"]
-                                                st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
+                                saved_row = saved_app.data[0]
+                                st.session_state.generated_html = saved_row["html_content"]
+                                st.session_state.generated_app_name = saved_row["app_name"]
+                                st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
+                                st.session_state.selected_app_id = saved_row["id"]
+                                st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
 
-                                                # Reload the list from the database so My Apps immediately
-                                                # reflects the confirmed saved record.
-                                                refreshed_apps = (
-                                                    supabase.table("user_apps")
-                                                    .select("*")
-                                                    .eq("user_id", current_user_id)
-                                                    .order("updated_at", desc=True)
-                                                    .execute()
-                                                )
-                                                st.session_state.my_apps = refreshed_apps.data or []
+                                # Reload the list from the database so My Apps immediately
+                                # reflects the confirmed saved record.
+                                refreshed_apps = (
+                                    supabase.table("user_apps")
+                                    .select("*")
+                                    .eq("user_id", current_user_id)
+                                    .order("updated_at", desc=True)
+                                    .execute()
+                                )
+                                st.session_state.my_apps = refreshed_apps.data or []
 
-                                                st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
-                                                st.rerun()
+                                st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
+                                st.rerun()
                 except Exception as e:
                     st.error(f"App generate karne mein error: {e}")
                 finally:
