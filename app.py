@@ -27,6 +27,60 @@ st.text(
 )
 
 # -------------------------------
+# PUBLIC PRICING (DISPLAY ONLY)
+# -------------------------------
+
+st.subheader("APPORA AI Pricing")
+st.caption("Clear pricing for app downloads, credit top-ups, and subscriptions.")
+
+with st.expander("App download prices", expanded=False):
+    st.markdown("""
+    | App format | Price |
+    |---|---:|
+    | HTML app | ₹49 one time per app |
+    | Android APK | ₹149 one time per app |
+    """)
+
+with st.expander("Credit top-up packs", expanded=True):
+    st.markdown("""
+    | Pack | Credits | Price |
+    |---|---:|---:|
+    | Mini | 20 | ₹9 |
+    | Starter | 50 | ₹19 |
+    | Smart | 100 | ₹49 |
+    """)
+    st.caption(
+        "Top-up validity: with an active monthly subscription, until the later "
+        "of the verified monthly period end or 7 days after purchase. Without "
+        "an active monthly subscription, 7 days after purchase. Yearly-plan "
+        "top-up validity is not yet finalized."
+    )
+
+with st.expander("Monthly subscriptions", expanded=False):
+    st.markdown("""
+    | Plan | Price/month | Regular credits | Bonus credits |
+    |---|---:|---:|---:|
+    | Basic | ₹99 | 300 | 20 |
+    | Pro | ₹199 | 800 | 50 |
+    | Business | ₹399 | 2,000 | 100 |
+    """)
+
+with st.expander("Yearly subscriptions", expanded=False):
+    st.markdown("""
+    | Plan | Price/year | Regular credits | Bonus credits |
+    |---|---:|---:|---:|
+    | Basic | ₹999 | 3,600 | 100 |
+    | Pro | ₹1,999 | 9,600 | 100 |
+    | Business | ₹3,999 | 24,000 | 100 |
+    """)
+
+st.info(
+    "Pricing display only: online payment, automatic credit grants, and "
+    "subscription activation are not enabled yet. Do not make a payment here."
+)
+
+
+# -------------------------------
 # SUPABASE CONNECTION
 # -------------------------------
 
