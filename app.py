@@ -7,6 +7,7 @@ import re
 import json
 import uuid
 import threading
+import hashlib
 import requests
 from datetime import datetime, timezone
 from collections import Counter
@@ -1244,7 +1245,7 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App"):
 
 @st.cache_resource
 def _generation_lock_registry():
-    return {"guard": threading.Lock(), "locks": {}}
+    return {"guard": threading.Lock(), "locks": {}, "last_successful_requests": {}}
 
 
 def _get_generation_lock(user_id):
@@ -1254,6 +1255,23 @@ def _get_generation_lock(user_id):
         if key not in registry["locks"]:
             registry["locks"][key] = threading.Lock()
         return registry["locks"][key]
+
+
+def _generation_request_fingerprint(app_name, idea):
+    normalized_request = f"{app_name.strip()}\0{idea.strip()}"
+    return hashlib.sha256(normalized_request.encode("utf-8")).hexdigest()
+
+
+def _was_generation_request_saved(user_id, request_fingerprint):
+    registry = _generation_lock_registry()
+    with registry["guard"]:
+        return registry["last_successful_requests"].get(str(user_id)) == request_fingerprint
+
+
+def _mark_generation_request_saved(user_id, request_fingerprint):
+    registry = _generation_lock_registry()
+    with registry["guard"]:
+        registry["last_successful_requests"][str(user_id)] = request_fingerprint
 
 
 # -------------------------------
@@ -1991,11 +2009,15 @@ else:
         if not app_name.strip() or not idea.strip():
             st.warning("App ka naam aur zaroorat dono likhein.")
         else:
-            generation_lock = _get_generation_lock(current_user_id)
-            if not generation_lock.acquire(blocking=False):
-                st.warning("Aapki ek App Generation pehle se chal rahi hai. Kripya uske poora hone ka intezar karein.")
+            request_fingerprint = _generation_request_fingerprint(app_name, idea)
+            if _was_generation_request_saved(current_user_id, request_fingerprint):
+                st.warning("Yahi App Request abhi save ho chuki hai. Dobara kharch se bachne ke liye wahi request phir se generate nahi ki gayi.")
             else:
-                try:
+                generation_lock = _get_generation_lock(current_user_id)
+                if not generation_lock.acquire(blocking=False):
+                    st.warning("Aapki ek App Generation pehle se chal rahi hai. Kripya uske poora hone ka intezar karein.")
+                else:
+                    try:
                     api_key = st.secrets["GEMINI_API_KEY"]
                     appora_app_id = str(uuid.uuid4())
                     with st.spinner("APPORA AI aapka app bana raha hai..."):
@@ -2092,12 +2114,13 @@ else:
                                 )
                                 st.session_state.my_apps = refreshed_apps.data or []
 
+                                _mark_generation_request_saved(current_user_id, request_fingerprint)
                                 st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
                                 st.rerun()
-                except Exception as e:
-                    st.error(f"App generate karne mein error: {e}")
-                finally:
-                    generation_lock.release()
+                    except Exception as e:
+                        st.error(f"App generate karne mein error: {e}")
+                    finally:
+                        generation_lock.release()
 
     # EDIT GENERATED APP
     if st.session_state.generated_html:
