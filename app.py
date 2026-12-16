@@ -156,7 +156,7 @@ def check_razorpay_test_config(access_token):
     return result
 
 
-def create_razorpay_test_order(product_code, access_token):
+def create_razorpay_test_order(product_code, access_token, app_id=None):
     """Create a server-validated Razorpay Test Mode order."""
     response = requests.post(
         f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/create-payment-order",
@@ -165,7 +165,7 @@ def create_razorpay_test_order(product_code, access_token):
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json",
         },
-        json={"product_code": product_code},
+        json={"product_code": product_code, "app_id": app_id},
         timeout=45,
     )
     try:
@@ -177,15 +177,53 @@ def create_razorpay_test_order(product_code, access_token):
     return result
 
 
+def get_billing_summary(access_token):
+    """Read the signed-in customer's own billing summary from the server."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/get-billing-summary",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        json={},
+        timeout=30,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok or not result.get("ok"):
+        raise RuntimeError(result.get("error") or f"Billing summary error ({response.status_code})")
+    return result.get("summary") or {}
+
+
 def render_razorpay_test_checkout(order, access_token, customer_email):
     """Render a browser-side Razorpay Checkout with retryable server verification."""
+    product_names = {
+        "app_html": "HTML app purchase",
+        "app_apk": "Android APK purchase",
+        "edit_html": "HTML app edit",
+        "edit_apk": "Android APK edit",
+        "topup_mini": "Mini top-up — 20 credits",
+        "topup_starter": "Starter top-up — 50 credits",
+        "topup_smart": "Smart top-up — 100 credits",
+        "monthly_basic": "Monthly Basic — 300 + 20 bonus credits",
+        "monthly_pro": "Monthly Pro — 800 + 50 bonus credits",
+        "monthly_business": "Monthly Business — 2,000 + 100 bonus credits",
+        "yearly_basic": "Yearly Basic — 3,600 + 100 bonus credits",
+        "yearly_pro": "Yearly Pro — 9,600 + 100 bonus credits",
+        "yearly_business": "Yearly Business — 24,000 + 100 bonus credits",
+    }
+    product_name = product_names.get(order.get("product_code"), "APPORA purchase")
+    amount_rupees = int(order["amount"]) / 100
     checkout_config = {
         "key": order["key_id"],
         "amount": order["amount"],
         "currency": order["currency"],
         "order_id": order["order_id"],
         "name": "APPORA AI (Staging Test)",
-        "description": "Mini top-up test order — no credits will be granted",
+        "description": product_name,
         "prefill": {"email": customer_email or ""},
         "theme": {"color": "#2563eb"},
     }
@@ -195,9 +233,10 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
     key_json = json.dumps(st.secrets["SUPABASE_PUBLISHABLE_KEY"]).replace("</", "<\\/")
     html = f"""
     <div style="font-family:Arial,sans-serif;padding:12px;color:#172033">
-      <p><b>Staging Test Mode only</b> — ₹9 test order. Payment will not add credits or unlock any feature.</p>
+      <p><b>Staging Test Mode only</b> — ${product_name}; ₹${amount_rupees.toFixed(2).
+      A newly verified test payment grants this selected product to this Staging account.</p>
       <button id="appora-pay" style="background:#2563eb;color:white;border:0;border-radius:8px;padding:12px 20px;font-weight:700">
-        Pay ₹9 Test Order
+        Pay ₹${amount_rupees.toFixed(2) Test Order
       </button>
       <button id="appora-retry-verify" style="display:none;margin-left:8px;background:#0f766e;color:white;border:0;border-radius:8px;padding:12px 16px;font-weight:700">
         Retry verification only
@@ -261,8 +300,17 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
           if (!response || !response.ok || !result || !result.verified) {{
             throw new Error((result && result.error) || "Payment verification failed");
           }}
-          status.textContent = "TEST PAYMENT VERIFIED. No credits or product access have been granted.";
-          status.style.color = "#087443";
+          const fulfillment = result.fulfillment || {};
+          if (fulfillment.pending) {
+            status.textContent = "Payment verified. Product activation is pending; do not pay again. Refresh Billing & Credits or contact support.";
+            status.style.color = "#b45309";
+          } else if (fulfillment.eligible === false) {
+            status.textContent = "This is an older Staging test order. It was verified but is not eligible for new credit or product grants.";
+            status.style.color = "#b45309";
+          } else {
+            status.textContent = "Payment verified and Staging product fulfilment completed. Refresh Billing & Credits to see your updated balance or entitlement.";
+            status.style.color = "#087443";
+          }
           retryButton.style.display = "none";
         }} catch (error) {{
           if (simulation && error.message === "Order not found for this account") {{
@@ -354,7 +402,7 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
               let result = {{}};
               try {{ result = await response.json(); }} catch (_) {{}}
               if (response.ok && result.verified) {{
-                status.textContent = "PAYMENT VERIFIED BY RAZORPAY. Order marked paid. No credits or product access have been granted.";
+                status.textContent = "Razorpay confirmed the captured payment. Staging fulfilment has been processed or can be retried from the same order; do not pay again.";
                 status.style.color = "#087443";
                 button.disabled = false;
                 return;
@@ -376,7 +424,7 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
     }})();
     </script>
     """
-    components.html(html, height=230, scrolling=False)
+    components.html(html, height=260, scrolling=False)
 
 def render_verify_callback_diagnostic(access_token):
     """Exercise the browser-to-Edge-Function verification path without creating or paying an order."""
@@ -1669,12 +1717,101 @@ else:
 
         st.rerun()
 
+    st.divider()
+    st.markdown("### 💳 Billing & Credits")
+    try:
+        billing_summary = get_billing_summary(st.session_state.access_token)
+        st.metric("Available credits", int(billing_summary.get("balance") or 0))
+        active_subscriptions = billing_summary.get("subscriptions") or []
+        if active_subscriptions:
+            st.markdown("**Active subscriptions**")
+            for subscription in active_subscriptions:
+                end_date = str(subscription.get("ends_at", ""))[:10]
+                st.write(f"- {subscription.get('plan_code', '').replace('_', ' ').title()} — valid until {end_date}")
+        else:
+            st.caption("No active subscription.")
+        recent_payments = billing_summary.get("recent_payments") or []
+        if recent_payments:
+            with st.expander("Recent payment history", expanded=False):
+                for payment in recent_payments:
+                    st.write(
+                        f"- {payment.get('product_code', '').replace('_', ' ').title()} | "
+                        f"₹{int(payment.get('amount_paise') or 0) / 100:.2f} | "
+                        f"{payment.get('status')} / {payment.get('fulfillment_status')}"
+                    )
+    except Exception as billing_error:
+        st.warning(f"Billing summary abhi load nahi ho paaya: {billing_error}")
+
+    product_choices = {
+        "topup_mini": "Mini top-up — 20 credits — ₹9",
+        "topup_starter": "Starter top-up — 50 credits — ₹19",
+        "topup_smart": "Smart top-up — 100 credits — ₹49",
+        "monthly_basic": "Monthly Basic — 300 + 20 bonus — ₹99",
+        "monthly_pro": "Monthly Pro — 800 + 50 bonus — ₹199",
+        "monthly_business": "Monthly Business — 2,000 + 100 bonus — ₹399",
+        "yearly_basic": "Yearly Basic — 3,600 + 100 bonus — ₹999",
+        "yearly_pro": "Yearly Pro — 9,600 + 100 bonus — ₹1,999",
+        "yearly_business": "Yearly Business — 24,000 + 100 bonus — ₹3,999",
+        "app_html": "HTML app purchase — ₹49",
+        "app_apk": "Android APK purchase — ₹149",
+        "edit_html": "HTML app edit — ₹19",
+        "edit_apk": "Android APK edit — ₹49",
+    }
+    selected_product = st.selectbox(
+        "Choose a Staging test product",
+        options=list(product_choices),
+        format_func=lambda code: product_choices[code],
+        key="appora_billing_product",
+    )
+    selected_app_id = None
+    if selected_product in ("app_html", "app_apk", "edit_html", "edit_apk"):
+        owned_apps = st.session_state.get("my_apps") or []
+        app_options = {
+            f"{app.get('app_name', 'Untitled app')} ({str(app.get('id', ''))[:8]})": app.get("id")
+            for app in owned_apps
+        }
+        if not app_options:
+            st.info("App purchase/edit ke liye pehle apne account mein app generate karein.")
+        else:
+            selected_app_label = st.selectbox(
+                "Select your app",
+                options=list(app_options),
+                key="appora_billing_app",
+            )
+            selected_app_id = app_options[selected_app_label]
+
+    if st.button("Create Staging Test Order", key="appora_create_customer_billing_order"):
+        if selected_product in ("app_html", "app_apk", "edit_html", "edit_apk") and not selected_app_id:
+            st.warning("Pehle apna app select karein.")
+        else:
+            try:
+                order = create_razorpay_test_order(
+                    selected_product,
+                    st.session_state.access_token,
+                    selected_app_id,
+                )
+                st.session_state["appora_customer_billing_order"] = order
+                st.success("Staging Test Order create ho gaya. Abhi koi payment nahi ki gayi.")
+            except Exception as billing_error:
+                st.error(f"Test order create nahi hua: {billing_error}")
+
+    customer_pending_order = st.session_state.get("appora_customer_billing_order")
+    if customer_pending_order:
+        render_razorpay_test_checkout(
+            customer_pending_order,
+            st.session_state.access_token,
+            current_user_email,
+        )
+        if st.button("Clear pending test order", key="appora_clear_customer_billing_order"):
+            st.session_state.pop("appora_customer_billing_order", None)
+            st.rerun()
+
     if is_admin:
         st.divider()
         with st.expander("🧪 Razorpay Test Checkout (Admin only)", expanded=False):
             st.warning(
-                "Sirf staging Test Mode ke liye. ₹9 test payment verify hoga, "
-                "lekin credits, app purchase, edit ya subscription activate nahi honge."
+                "Sirf Staging Test Mode ke liye. Naye successful test payment par "
+                "selected product/credits isi Staging account ko milenge. Purane ₹9 test orders eligible nahi hain."
             )
             render_verify_callback_diagnostic(st.session_state.access_token)
 
