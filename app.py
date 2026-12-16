@@ -308,11 +308,45 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
             }}
           }}
         }});
-        checkout.on("payment.failed", (event) => {{
-          const description = event.error && event.error.description
-            ? event.error.description : "Please check Razorpay payment status.";
-          status.textContent = "Razorpay ne payment failure report ki: " + description +
-            " Agar Dashboard mein payment captured dikhe, dobara pay na karein.";
+        checkout.on("payment.failed", async (event) => {{
+          const error = event && event.error ? event.error : {{}};
+          const metadata = error.metadata || {{}};
+          const failedOrderId = metadata.order_id || options.order_id;
+          const failedPaymentId = metadata.payment_id;
+          const description = error.description || "Please check Razorpay payment status.";
+          button.disabled = true;
+          if (failedPaymentId && failedOrderId) {{
+            status.textContent = "Payment result ko Razorpay server se dobara verify kiya ja raha hai...";
+            try {{
+              const response = await fetch(supabaseUrl + "/functions/v1/verify-captured-payment", {{
+                method: "POST",
+                headers: {{
+                  "apikey": publishableKey,
+                  "Authorization": "Bearer " + accessToken,
+                  "Content-Type": "application/json"
+                }},
+                body: JSON.stringify({{
+                  razorpay_order_id: failedOrderId,
+                  razorpay_payment_id: failedPaymentId
+                }})
+              }});
+              let result = {{}};
+              try {{ result = await response.json(); }} catch (_) {{}}
+              if (response.ok && result.verified) {{
+                status.textContent = "PAYMENT VERIFIED BY RAZORPAY. Order marked paid. No credits or product access have been granted.";
+                status.style.color = "#087443";
+                button.disabled = false;
+                return;
+              }}
+              status.textContent = "Checkout ne failure report ki aur Razorpay ne captured payment confirm nahi ki: " +
+                (result.error || description) + ". Dashboard status check karein; dobara pay na karein agar captured dikhe.";
+            }} catch (verificationError) {{
+              status.textContent = "Payment status automatic verify nahi ho saka. Razorpay Dashboard check karein aur captured dikhe to dobara pay na karein.";
+            }}
+          }} else {{
+            status.textContent = "Razorpay ne payment failure report ki: " + description +
+              " Payment ID callback mein nahi mila. Dashboard status check karein; captured dikhe to dobara pay na karein.";
+          }}
           status.style.color = "#b45309";
           button.disabled = false;
         }});
