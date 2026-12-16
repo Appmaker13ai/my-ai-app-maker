@@ -1851,10 +1851,6 @@ else:
         "yearly_basic": "Yearly Basic — 3,600 + 100 bonus — ₹999",
         "yearly_pro": "Yearly Pro — 9,600 + 100 bonus — ₹1,999",
         "yearly_business": "Yearly Business — 24,000 + 100 bonus — ₹3,999",
-        "app_html": "HTML app purchase — ₹49",
-        "app_apk": "Android APK purchase — ₹149",
-        "edit_html": "HTML app edit — ₹19",
-        "edit_apk": "Android APK edit — ₹49",
     }
     selected_product = st.selectbox(
         "Choose a Staging test product",
@@ -2325,7 +2321,10 @@ Ensure every visible button and form works.
                                 )
                             st.session_state.setdefault("customer_apk_jobs", {})[app_id] = build_result["job_id"]
                             st.session_state.setdefault("customer_apk_downloads", {}).pop(app_id, None)
-                            st.success("APK build request bhej di gayi hai. Thodi der baad status check karein.")
+                            if build_result.get("reused"):
+                                st.success("Pehle se bani hui APK mil jayegi — dobara Credits nahi lagenge.")
+                            else:
+                                st.success("100 Credits reserve hue. Build fail hone par automatic refund hoga.")
                         except Exception as e:
                             st.error(f"APK request error: {e}")
 
