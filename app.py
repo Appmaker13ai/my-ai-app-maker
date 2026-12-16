@@ -157,7 +157,7 @@ def create_razorpay_test_order(product_code, access_token):
 
 
 def render_razorpay_test_checkout(order, access_token, customer_email):
-    """Render a browser-side Razorpay Checkout for a staging test order."""
+    """Render a browser-side Razorpay Checkout with retryable server verification."""
     checkout_config = {
         "key": order["key_id"],
         "amount": order["amount"],
@@ -178,7 +178,10 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
       <button id="appora-pay" style="background:#2563eb;color:white;border:0;border-radius:8px;padding:12px 20px;font-weight:700">
         Pay ₹9 Test Order
       </button>
-      <p id="appora-payment-status" role="status" style="margin-top:12px">Ready to open secure Razorpay Checkout.</p>
+      <button id="appora-retry-verify" style="display:none;margin-left:8px;background:#0f766e;color:white;border:0;border-radius:8px;padding:12px 16px;font-weight:700">
+        Retry verification only
+      </button>
+      <p id="appora-payment-status" role="status" aria-live="polite" style="margin-top:12px">Ready to open secure Razorpay Checkout.</p>
     </div>
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
     <script>
@@ -189,19 +192,25 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
       const publishableKey = {key_json};
       const status = document.getElementById("appora-payment-status");
       const button = document.getElementById("appora-pay");
-      button.addEventListener("click", () => {{
-        if (!window.Razorpay) {{
-          status.textContent = "Razorpay Checkout load nahi hua. Internet check karke refresh karein.";
-          return;
+      const retryButton = document.getElementById("appora-retry-verify");
+      let lastPayment = null;
+      let verifying = false;
+
+      async function verifyPayment(payment) {{
+        if (!payment || !payment.razorpay_order_id ||
+            !payment.razorpay_payment_id || !payment.razorpay_signature) {{
+          throw new Error("Checkout se complete verification details nahi mile. Payment dobara na karein; support se sampark karein.");
         }}
-        button.disabled = true;
-        status.textContent = "Razorpay Checkout khul raha hai...";
-        const checkout = new Razorpay({{
-          ...options,
-          handler: async (payment) => {{
-            status.textContent = "Payment mila. Server par signature aur captured status verify ho raha hai...";
+        if (verifying) return;
+        verifying = true;
+        retryButton.disabled = true;
+        status.textContent = "Server par payment signature aur captured status verify ho raha hai...";
+        try {{
+          let response;
+          let result;
+          for (let attempt = 0; attempt < 3; attempt++) {{
             try {{
-              const response = await fetch(supabaseUrl + "/functions/v1/verify-payment", {{
+              response = await fetch(supabaseUrl + "/functions/v1/verify-payment", {{
                 method: "POST",
                 headers: {{
                   "apikey": publishableKey,
@@ -214,26 +223,65 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
                   razorpay_signature: payment.razorpay_signature
                 }})
               }});
-              const result = await response.json();
-              if (!response.ok || !result.verified) throw new Error(result.error || "Payment verification failed");
-              status.textContent = "TEST PAYMENT VERIFIED. No credits or product access have been granted.";
-              status.style.color = "#087443";
+              result = await response.json();
+              if (response.ok && result.verified) break;
+              if (response.status < 500 || attempt === 2) {{
+                throw new Error(result.error || "Payment verification failed");
+              }}
             }} catch (error) {{
-              status.textContent = "Verification result: " + (error.message || "Please contact APPORA support.");
-              status.style.color = "#b45309";
-            }} finally {{
-              button.disabled = false;
+              if (attempt === 2 || (response && response.status < 500)) throw error;
             }}
+            await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 700 : 1600));
+          }}
+          if (!response || !response.ok || !result || !result.verified) {{
+            throw new Error((result && result.error) || "Payment verification failed");
+          }}
+          status.textContent = "TEST PAYMENT VERIFIED. No credits or product access have been granted.";
+          status.style.color = "#087443";
+          retryButton.style.display = "none";
+        }} catch (error) {{
+          status.textContent = "Payment details received, but server verification is pending: " +
+            (error.message || "Please retry verification. Do not pay again.");
+          status.style.color = "#b45309";
+          retryButton.style.display = "inline-block";
+        }} finally {{
+          verifying = false;
+          retryButton.disabled = false;
+          button.disabled = false;
+        }}
+      }}
+
+      retryButton.addEventListener("click", () => {{
+        if (lastPayment) verifyPayment(lastPayment);
+      }});
+
+      button.addEventListener("click", () => {{
+        if (!window.Razorpay) {{
+          status.textContent = "Razorpay Checkout load nahi hua. Internet check karke refresh karein.";
+          return;
+        }}
+        button.disabled = true;
+        status.textContent = "Razorpay Checkout khul raha hai...";
+        const checkout = new Razorpay({{
+          ...options,
+          handler: async (payment) => {{
+            lastPayment = payment;
+            retryButton.style.display = "inline-block";
+            await verifyPayment(payment);
           }},
           modal: {{
             ondismiss: () => {{
-              status.textContent = "Checkout closed. If payment was completed, contact support before retrying.";
+              status.textContent = "Checkout band hua. Agar payment complete hua tha, dobara payment na karein; support se sampark karein.";
               button.disabled = false;
             }}
           }}
         }});
         checkout.on("payment.failed", (event) => {{
-          status.textContent = "Test payment failed: " + (event.error && event.error.description ? event.error.description : "Please retry.");
+          const description = event.error && event.error.description
+            ? event.error.description : "Please check Razorpay payment status.";
+          status.textContent = "Razorpay ne payment failure report ki: " + description +
+            " Agar Dashboard mein payment captured dikhe, dobara pay na karein.";
+          status.style.color = "#b45309";
           button.disabled = false;
         }});
         checkout.open();
@@ -241,8 +289,7 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
     }})();
     </script>
     """
-    components.html(html, height=190, scrolling=False)
-
+    components.html(html, height=230, scrolling=False)
 
 # -------------------------------
 # GEMINI USAGE METERING (MEASUREMENT ONLY)
