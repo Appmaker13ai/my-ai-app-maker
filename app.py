@@ -2229,29 +2229,37 @@ else:
     if st.session_state.generated_html:
         st.divider()
         st.markdown("### ✏️ Edit Your App")
-        selected_edit_format = st.selectbox(
-            "Existing legacy edit access",
-            options=["html", "apk"],
-            format_func=lambda value: "HTML edit (legacy entitlement)" if value == "html" else "APK edit (legacy entitlement)",
-            key="appora_paid_edit_format",
-        )
         selected_edit_app_id = st.session_state.get("selected_app_id")
-        has_paid_edit = (
-            selected_edit_app_id in html_edit_app_ids if selected_edit_format == "html"
-            else selected_edit_app_id in apk_edit_app_ids
-        ) if selected_edit_app_id else False
-        if not has_paid_edit:
-            st.caption("New paid edit packs band hain. Sirf pehle se valid legacy edit entitlements yahan use ho sakte hain; Credit-based AI editing rollout pending hai.")
+        has_legacy_html = bool(selected_edit_app_id and selected_edit_app_id in html_edit_app_ids)
+        has_legacy_apk = bool(selected_edit_app_id and selected_edit_app_id in apk_edit_app_ids)
+        edit_modes = ["Credit-based HTML edit"]
+        if has_legacy_html:
+            edit_modes.append("Existing legacy HTML entitlement")
+        if has_legacy_apk:
+            edit_modes.append("Existing legacy APK entitlement")
+        selected_edit_mode = st.selectbox(
+            "Edit billing method",
+            options=edit_modes,
+            key="appora_edit_billing_mode",
+        )
+        is_credit_edit = selected_edit_mode == "Credit-based HTML edit"
         edit_request = st.text_area(
             "App mein kya badalna hai?",
             placeholder="Example: Login page add karo, button ka colour badlo, sales report feature jodo...",
             key="appora_edit_request",
             height=100
         )
-        if st.button("💾 Apply Changes", key="apply_appora_edit", disabled=not has_paid_edit):
+        if is_credit_edit:
+            st.caption("AI editing ka charge actual Gemini usage ke hisaab se hoga. Pehle maximum usage ke liye Credits reserve honge; successful save par actual charge settle hoga. Failed edit par reservation release hogi.")
+        if st.button("💾 Apply Changes", key="apply_appora_edit"):
             if not edit_request.strip():
                 st.warning("Pehle batayein ki app mein kya change karna hai.")
+            elif not selected_edit_app_id:
+                st.error("Pehle My Apps se apni saved app select karein. Unsaved preview edit nahi ki ja sakti.")
             else:
+                edit_request_id = str(uuid.uuid4()) if is_credit_edit else None
+                edit_reservation_active = False
+                edit_save_completed = False
                 try:
                     api_key = st.secrets["GEMINI_API_KEY"]
                     with st.spinner("APPORA AI aapke changes kar raha hai..."):
@@ -2278,56 +2286,121 @@ Keep existing working features unless the user explicitly asks to change them.
 Keep all CSS and JavaScript inside this single HTML file.
 Ensure every visible button and form works.
 """
+                        if is_credit_edit:
+                            prompt_count = client.models.count_tokens(
+                                model="gemini-3.8-flash", contents=edit_prompt
+                            )
+                            prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
+                            if prompt_tokens_estimate <= 0:
+                                raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
+                            edit_reserve_quote = price_usage(prompt_tokens_estimate, 0, 8192)
+                            edit_reserved_credits = int(edit_reserve_quote["credits_to_charge"])
+                            reserve_result = call_ai_credit_billing(
+                                "reserve", edit_request_id,
+                                amount=edit_reserved_credits, operation_type="edit"
+                            )
+                            if reserve_result.get("status") != "reserved":
+                                raise RuntimeError("AI Edit Credits reservation confirm nahi hui; edit start nahi ki gayi.")
+                            edit_reservation_active = True
+
                         response = client.models.generate_content(
                             model="gemini-3.8-flash",
-                            contents=edit_prompt
+                            contents=edit_prompt,
+                            config={"max_output_tokens": 8192}
                         )
                         record_gemini_usage(
-                            response,
-                            current_user_id,
-                            "edit",
+                            response, current_user_id, "edit",
                             st.session_state.selected_appora_app_id
                         )
                         result = (response.text or "").strip()
-                        result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
-                        result = re.sub(r"\s*```\s*$", "", result)
+                        result = re.sub(r"^\\s*```(?:html)?\\s*", "", result, flags=re.IGNORECASE)
+                        result = re.sub(r"\\s*```\\s*$", "", result)
                         match = re.search(
-                            r"<!DOCTYPE\s+html\b.*?</html\s*>",
+                            r"<!DOCTYPE\\s+html\\b.*?</html\\s*>",
                             result,
                             re.IGNORECASE | re.DOTALL
                         )
                         if not match or "<body" not in match.group(0).lower() or "</body>" not in match.group(0).lower():
-                            st.error("AI ne poora updated HTML nahi diya. Purana app surakshit hai; dobara try karein.")
+                            raise RuntimeError("AI ne poora updated HTML nahi diya. Purana app surakshit hai.")
+                        updated_html = match.group(0).strip()
+                        if st.session_state.selected_appora_app_id:
+                            updated_html = inject_appora_cloud_support(
+                                updated_html,
+                                st.session_state.selected_appora_app_id,
+                                st.session_state.generated_app_name
+                            )
+
+                        if is_credit_edit:
+                            usage = getattr(response, "usage_metadata", None)
+                            if usage is None:
+                                actual_edit_credits = edit_reserved_credits
+                                edit_usage_details = {
+                                    "model_id": "gemini-3.8-flash",
+                                    "pricing_version": "usage-metadata-missing-full-reservation",
+                                    "usage_metadata_missing": True,
+                                }
+                            else:
+                                prompt_used = int(getattr(usage, "prompt_token_count", 0) or 0)
+                                candidate_used = int(getattr(usage, "candidates_token_count", 0) or 0)
+                                thinking_used = int(getattr(usage, "thoughts_token_count", 0) or 0)
+                                edit_quote = price_usage(prompt_used, candidate_used, thinking_used)
+                                actual_edit_credits = int(edit_quote["credits_to_charge"])
+                                edit_usage_details = {
+                                    "model_id": edit_quote["model_id"],
+                                    "pricing_version": edit_quote["pricing_version"],
+                                    "prompt_tokens": prompt_used,
+                                    "candidate_tokens": candidate_used,
+                                    "thinking_tokens": thinking_used,
+                                    "provider_cost_usd": str(edit_quote["provider_cost_usd"]),
+                                    "provider_cost_inr": str(edit_quote["provider_cost_inr"]),
+                                    "gross_margin": str(edit_quote["gross_margin"]),
+                                }
+                            if actual_edit_credits > edit_reserved_credits:
+                                raise RuntimeError("Actual AI usage exceeded reserved Credits; save/charge roka gaya hai aur Admin review zaroori hai.")
+                            save_result = call_ai_credit_billing(
+                                "save_edit", edit_request_id,
+                                app_id=str(selected_edit_app_id),
+                                html_content=updated_html,
+                                actual_credits=actual_edit_credits,
+                                usage_metadata=edit_usage_details,
+                            )
+                            if not save_result.get("ok"):
+                                raise RuntimeError("Updated app save aur Credit settlement confirm nahi hui.")
+                            edit_reservation_active = False
+                            edit_save_completed = True
                         else:
-                            updated_html = match.group(0).strip()
-                            if st.session_state.selected_appora_app_id:
-                                updated_html = inject_appora_cloud_support(
-                                    updated_html,
-                                    st.session_state.selected_appora_app_id,
-                                    st.session_state.generated_app_name
-                                )
-                            if st.session_state.selected_app_id:
-                                complete_paid_app_edit(
-                                    st.session_state.selected_app_id,
-                                    selected_edit_format,
-                                    updated_html,
-                                    st.session_state.access_token,
-                                )
+                            legacy_format = "html" if selected_edit_mode.endswith("HTML entitlement") else "apk"
+                            complete_paid_app_edit(
+                                selected_edit_app_id,
+                                legacy_format,
+                                updated_html,
+                                st.session_state.access_token,
+                            )
+                            edit_save_completed = True
 
-                                refreshed_apps = (
-                                    supabase.table("user_apps")
-                                    .select("*")
-                                    .eq("user_id", current_user_id)
-                                    .order("updated_at", desc=True)
-                                    .execute()
-                                )
-                                st.session_state.my_apps = refreshed_apps.data or []
-
-                            st.session_state.generated_html = updated_html
-                            st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
-                            st.rerun()
+                        refreshed_apps = (
+                            supabase.table("user_apps")
+                            .select("*")
+                            .eq("user_id", current_user_id)
+                            .order("updated_at", desc=True)
+                            .execute()
+                        )
+                        st.session_state.my_apps = refreshed_apps.data or []
+                        st.session_state.generated_html = updated_html
+                        st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
+                        st.rerun()
                 except Exception as e:
                     st.error(f"Edit karne mein error: {e}")
+                finally:
+                    if edit_reservation_active and not edit_save_completed:
+                        try:
+                            call_ai_credit_billing(
+                                "release", edit_request_id, reason="edit_failed"
+                            )
+                            edit_reservation_active = False
+                        except Exception as release_error:
+                            st.error("Edit fail hui, lekin reserved Credits release confirm nahi hui. Admin review zaroori hai; request dobara na bhejein.")
+                            print(f"APPORA AI edit release pending: {type(release_error).__name__}")
 
         st.markdown("### 👀 App Preview")
         components.html(
