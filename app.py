@@ -2313,10 +2313,10 @@ Ensure every visible button and form works.
                             st.session_state.selected_appora_app_id
                         )
                         result = (response.text or "").strip()
-                        result = re.sub(r"^\\s*```(?:html)?\\s*", "", result, flags=re.IGNORECASE)
-                        result = re.sub(r"\\s*```\\s*$", "", result)
+                        result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
+                        result = re.sub(r"\s*```\s*$", "", result)
                         match = re.search(
-                            r"<!DOCTYPE\\s+html\\b.*?</html\\s*>",
+                            r"<!DOCTYPE\s+html\b.*?</html\s*>",
                             result,
                             re.IGNORECASE | re.DOTALL
                         )
