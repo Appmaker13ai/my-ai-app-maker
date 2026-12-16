@@ -8,6 +8,7 @@ import json
 import uuid
 import threading
 import hashlib
+import hmac
 import requests
 from datetime import datetime, timezone
 from collections import Counter
@@ -126,6 +127,41 @@ def call_customer_apk_function(function_name, payload):
         raise RuntimeError(result.get("error") or f"APK service error ({response.status_code})")
     return result
 
+
+
+def check_appora_internal_billing_secret(access_token, user_id):
+    """Verify the Streamlit and Staging Edge Function share the same private secret."""
+    try:
+        secret = str(st.secrets["APPORA_INTERNAL_BILLING_SECRET"])
+    except Exception:
+        return {"configured": False, "reason": "Streamlit Staging secret is missing."}
+    if not secret.strip():
+        return {"configured": False, "reason": "Streamlit Staging secret is empty."}
+
+    timestamp = str(int(datetime.now(timezone.utc).timestamp()))
+    nonce = uuid.uuid4().hex
+    message = f"{timestamp}.{nonce}.{user_id}"
+    signature = hmac.new(secret.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/appora-billing-health",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+            "X-Appora-Timestamp": timestamp,
+            "X-Appora-Nonce": nonce,
+            "X-Appora-Signature": signature,
+        },
+        json={"action": "health", "user_id": str(user_id)},
+        timeout=20,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok:
+        return {"configured": False, "reason": result.get("error") or f"Health check failed ({response.status_code})."}
+    return result
 
 
 
@@ -2481,6 +2517,22 @@ Ensure every visible button and form works.
 
         st.markdown("## 🛡️ APPORA Admin Dashboard")
         st.write("APPORA AI par register hue customers ki details.")
+
+        with st.expander("🔐 AI Billing Secret Connection Check", expanded=False):
+            st.caption("Yeh sirf Staging ke private secret ka match check karta hai. Secret ki value kabhi display nahi hoti.")
+            if st.button("Check AI Billing Secret", key="admin_check_ai_billing_secret"):
+                try:
+                    health = check_appora_internal_billing_secret(
+                        st.session_state.access_token,
+                        current_user_id,
+                    )
+                    if health.get("configured") and health.get("authenticated"):
+                        st.success("Dono taraf ka private secret match ho gaya. Staging AI billing connection ready hai.")
+                    else:
+                        st.warning(health.get("reason") or "Secret connection abhi ready nahi hai.")
+                except Exception as error:
+                    st.error(f"Secret connection check nahi ho saka: {type(error).__name__}")
+
 
         # -------------------------------
         # ADMIN BILLING & CREDIT MONITOR
