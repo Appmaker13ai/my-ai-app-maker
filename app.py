@@ -12,6 +12,7 @@ import hmac
 import requests
 from datetime import datetime, timezone
 from collections import Counter
+from ai_pricing import price_usage
 
 ADMIN_EMAIL = "mahenderdeshwalia@gmail.com"
 
@@ -224,6 +225,39 @@ def create_razorpay_test_order(product_code, access_token, app_id=None):
         result = {}
     if not response.ok:
         raise RuntimeError(result.get("error") or f"Payment order error ({response.status_code})")
+    return result
+
+
+
+def call_ai_credit_billing(action, request_id, **payload):
+    """Sign an authenticated internal request to the Staging AI billing function."""
+    secret = str(st.secrets["APPORA_INTERNAL_BILLING_SECRET"])
+    user_id = str(st.session_state.user.id)
+    body = {"action": action, "user_id": user_id, "request_id": request_id, **payload}
+    raw_body = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
+    timestamp = str(int(datetime.now(timezone.utc).timestamp()))
+    nonce = uuid.uuid4().hex
+    signed = f"{timestamp}.{nonce}.{user_id}.{raw_body}"
+    signature = hmac.new(secret.encode("utf-8"), signed.encode("utf-8"), hashlib.sha256).hexdigest()
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/appora-ai-credit-billing",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {st.session_state.access_token}",
+            "Content-Type": "application/json",
+            "X-Appora-Timestamp": timestamp,
+            "X-Appora-Nonce": nonce,
+            "X-Appora-Signature": signature,
+        },
+        data=raw_body.encode("utf-8"),
+        timeout=30,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok or not result.get("ok"):
+        raise RuntimeError(result.get("error") or result.get("message") or f"AI billing error ({response.status_code})")
     return result
 
 
@@ -2023,6 +2057,10 @@ else:
                 if not generation_lock.acquire(blocking=False):
                     st.warning("Aapki ek App Generation pehle se chal rahi hai. Kripya uske poora hone ka intezar karein.")
                 else:
+                    ai_request_id = str(uuid.uuid4())
+                    ai_reservation_active = False
+                    ai_app_saved = False
+                    ai_reserved_credits = 0
                     try:
                         api_key = st.secrets["GEMINI_API_KEY"]
                         appora_app_id = str(uuid.uuid4())
@@ -2058,9 +2096,25 @@ else:
                         - Before returning HTML, mentally trace and verify each flow: first login -> load list; add -> cloud save; reload -> cloud list; logout -> clear private UI; login again -> load same records; edit -> cloud update; delete -> cloud delete.
                         - Return one complete HTML document only, from <!DOCTYPE html> through </html>.
                         """
+                            token_estimate = client.models.count_tokens(
+                                model="gemini-3.8-flash", contents=prompt
+                            )
+                            prompt_token_estimate = int(getattr(token_estimate, "total_tokens", 0) or 0)
+                            if prompt_token_estimate <= 0:
+                                raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye AI request roki gayi.")
+                            reserve_quote = price_usage(prompt_token_estimate, 0, 8192)
+                            ai_reserved_credits = int(reserve_quote["credits_to_charge"])
+                            reserve_result = call_ai_credit_billing(
+                                "reserve", ai_request_id,
+                                amount=ai_reserved_credits, operation_type="generate"
+                            )
+                            if reserve_result.get("status") != "reserved":
+                                raise RuntimeError("AI Credits reservation confirm nahi hui; generation start nahi ki gayi.")
+                            ai_reservation_active = True
                             response = client.models.generate_content(
                                 model="gemini-3.8-flash",
-                                contents=prompt
+                                contents=prompt,
+                                config={"max_output_tokens": 8192}
                             )
                             record_gemini_usage(
                                 response, current_user_id, "generate", appora_app_id
@@ -2102,6 +2156,40 @@ else:
                                             "Table permissions aur database connection check karna hoga."
                                         )
     
+                                    ai_app_saved = True
+                                    usage = getattr(response, "usage_metadata", None)
+                                    if usage is None:
+                                        actual_ai_credits = ai_reserved_credits
+                                        usage_details = {
+                                            "model_id": "gemini-3.8-flash",
+                                            "pricing_version": "usage-metadata-missing-full-reservation",
+                                            "usage_metadata_missing": True,
+                                        }
+                                    else:
+                                        prompt_used = int(getattr(usage, "prompt_token_count", 0) or 0)
+                                        candidate_used = int(getattr(usage, "candidates_token_count", 0) or 0)
+                                        thinking_used = int(getattr(usage, "thoughts_token_count", 0) or 0)
+                                        actual_quote = price_usage(prompt_used, candidate_used, thinking_used)
+                                        actual_ai_credits = int(actual_quote["credits_to_charge"])
+                                        usage_details = {
+                                            "model_id": actual_quote["model_id"],
+                                            "pricing_version": actual_quote["pricing_version"],
+                                            "prompt_tokens": prompt_used,
+                                            "candidate_tokens": candidate_used,
+                                            "thinking_tokens": thinking_used,
+                                            "provider_cost_usd": str(actual_quote["provider_cost_usd"]),
+                                            "provider_cost_inr": str(actual_quote["provider_cost_inr"]),
+                                            "gross_margin": str(actual_quote["gross_margin"]),
+                                        }
+                                    if actual_ai_credits > ai_reserved_credits:
+                                        raise RuntimeError("Actual AI usage exceeded reserved Credits; settlement requires Admin review.")
+                                    call_ai_credit_billing(
+                                        "settle", ai_request_id,
+                                        actual_credits=actual_ai_credits,
+                                        usage_metadata=usage_details
+                                    )
+                                    ai_reservation_active = False
+
                                     saved_row = saved_app.data[0]
                                     st.session_state.generated_html = saved_row["html_content"]
                                     st.session_state.generated_app_name = saved_row["app_name"]
@@ -2126,6 +2214,15 @@ else:
                     except Exception as e:
                         st.error(f"App generate karne mein error: {e}")
                     finally:
+                        if ai_reservation_active and not ai_app_saved:
+                            try:
+                                call_ai_credit_billing(
+                                    "release", ai_request_id, reason="generation_failed"
+                                )
+                                ai_reservation_active = False
+                            except Exception as release_error:
+                                st.error("AI request fail hui, lekin reserved Credits release confirm nahi hui. Admin review zaroori hai; request dobara na bhejein.")
+                                print(f"APPORA AI release pending: {type(release_error).__name__}")
                         generation_lock.release()
 
     # EDIT GENERATED APP
