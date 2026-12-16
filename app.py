@@ -181,6 +181,9 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
       <button id="appora-retry-verify" style="display:none;margin-left:8px;background:#0f766e;color:white;border:0;border-radius:8px;padding:12px 16px;font-weight:700">
         Retry verification only
       </button>
+      <button id="appora-simulate-checkout-success" style="margin-left:8px;background:#475569;color:white;border:0;border-radius:8px;padding:12px 16px;font-weight:700">
+        Simulate success callback (no payment)
+      </button>
       <p id="appora-payment-status" role="status" aria-live="polite" style="margin-top:12px">Ready to open secure Razorpay Checkout.</p>
     </div>
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
@@ -193,10 +196,11 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
       const status = document.getElementById("appora-payment-status");
       const button = document.getElementById("appora-pay");
       const retryButton = document.getElementById("appora-retry-verify");
+      const simulateButton = document.getElementById("appora-simulate-checkout-success");
       let lastPayment = null;
       let verifying = false;
 
-      async function verifyPayment(payment) {{
+      async function verifyPayment(payment, simulation = false) {{
         if (!payment || !payment.razorpay_order_id ||
             !payment.razorpay_payment_id || !payment.razorpay_signature) {{
           throw new Error("Checkout se complete verification details nahi mile. Payment dobara na karein; support se sampark karein.");
@@ -240,10 +244,17 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
           status.style.color = "#087443";
           retryButton.style.display = "none";
         }} catch (error) {{
+          if (simulation && error.message === "Order not found for this account") {{
+            status.textContent = "Simulation passed: the same Checkout success handler called verify-payment and the server safely rejected the fake order. No payment/order/credits changed. This does not test Razorpay's live SDK event.";
+            status.style.color = "#087443";
+            retryButton.style.display = "none";
+            return false;
+          }}
           status.textContent = "Payment details received, but server verification is pending: " +
             (error.message || "Please retry verification. Do not pay again.");
           status.style.color = "#b45309";
           retryButton.style.display = "inline-block";
+          return false;
         }} finally {{
           verifying = false;
           retryButton.disabled = false;
@@ -251,8 +262,31 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
         }}
       }}
 
+      async function checkoutSuccessHandler(payment, simulation = false) {{
+        lastPayment = payment;
+        retryButton.style.display = "inline-block";
+        return await verifyPayment(payment, simulation);
+      }}
+
       retryButton.addEventListener("click", () => {{
         if (lastPayment) verifyPayment(lastPayment);
+      }});
+
+      simulateButton.addEventListener("click", async () => {{
+        simulateButton.disabled = true;
+        status.textContent = "Running the shared Checkout success handler with fake payment details...";
+        try {{
+          await checkoutSuccessHandler({{
+            razorpay_order_id: "order_appora_shared_handler_no_payment",
+            razorpay_payment_id: "pay_appora_shared_handler_no_payment",
+            razorpay_signature: "0".repeat(64)
+          }}, true);
+        }} catch (error) {{
+          status.textContent = "Simulation did not pass: " + (error.message || "Unexpected error") + ". No payment was attempted.";
+          status.style.color = "#b45309";
+        }} finally {{
+          simulateButton.disabled = false;
+        }}
       }});
 
       button.addEventListener("click", () => {{
@@ -265,9 +299,7 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
         const checkout = new Razorpay({{
           ...options,
           handler: async (payment) => {{
-            lastPayment = payment;
-            retryButton.style.display = "inline-block";
-            await verifyPayment(payment);
+            await checkoutSuccessHandler(payment);
           }},
           modal: {{
             ondismiss: () => {{
