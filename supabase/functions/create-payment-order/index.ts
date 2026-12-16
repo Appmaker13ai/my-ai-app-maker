@@ -10,7 +10,8 @@ const json = (body: unknown, status = 200) =>
 
 const prices: Record<string, number> = {
   app_html: 4900, app_apk: 14900, edit_html: 1900, edit_apk: 4900,
-  topup_mini: 900, topup_starter: 1900, topup_smart: 4900,
+  topup_mini: 900, topup_29: 2900, topup_49: 4900,
+  topup_starter: 1900, topup_smart: 4900,
   monthly_basic: 9900, monthly_pro: 19900, monthly_business: 39900,
   yearly_basic: 99900, yearly_pro: 199900, yearly_business: 399900,
 };
