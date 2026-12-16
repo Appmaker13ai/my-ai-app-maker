@@ -38,19 +38,12 @@ st.caption(
     "Successfully built APK ko dobara download karna free hai."
 )
 
-with st.expander("App edit prices", expanded=False):
-    st.markdown("""
-    | App format being edited | Price per edit |
-    |---|---:|
-    | HTML app | ₹19 |
-    | Android APK | ₹49 |
-    """)
-    st.caption(
-        "Each requested AI modification is charged separately after payment verification. "
-        "After an HTML edit payment (₹19), the updated HTML file is available to download; "
-        "after an APK edit payment (₹49), the updated APK file is available to download. "
-        "The edit payment unlocks only that same format. Re-downloading that updated "
-        "format later is free; the other format requires its own purchase."
+with st.expander("AI Generation and Editing Credits", expanded=False):
+    st.markdown(
+        "AI app generation aur AI editing dono actual Gemini token usage ke hisaab se "
+        "Credits charge karenge. Pricing policy: **66% gross margin** on verified AI cost. "
+        "Final per-request Credits provider ke verified input, output aur thinking-token "
+        "usage se calculate honge. Failed AI requests par charge nahi lagega."
     )
 
 with st.expander("App download and APK build", expanded=False):
