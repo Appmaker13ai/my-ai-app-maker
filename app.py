@@ -2018,105 +2018,105 @@ else:
                     st.warning("Aapki ek App Generation pehle se chal rahi hai. Kripya uske poora hone ka intezar karein.")
                 else:
                     try:
-                    api_key = st.secrets["GEMINI_API_KEY"]
-                    appora_app_id = str(uuid.uuid4())
-                    with st.spinner("APPORA AI aapka app bana raha hai..."):
-                        client = genai.Client(api_key=api_key)
-                        prompt = f"""
-                    You are APPORA AI, an expert web app developer.
-                    Create a complete, self-contained, mobile-friendly web application.
-
-                    App name: {app_name}
-                    User requirements:
-                    {idea}
-
-                    Unique APPORA app ID: {appora_app_id}
-
-                    Mandatory APPORA login and cloud-data requirements:
-                    - A built-in APPORA email/password Login and Sign Up gate is automatically injected into this HTML. Do not create a duplicate login form.
-                    - The built-in gate blocks access until sign-in and provides a Log out button.
-                    - Use ONLY the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
-                    - CRITICAL: implement actual cloud persistence in every create, edit, delete, and page-load path. Merely displaying the built-in login gate is NOT sufficient.
-                    - On initial page load, call window.APPORA.auth.getUser(); after a successful prior sign-in, the cached session can identify the local account while offline. Then call await window.APPORA.data.list() and render the returned records.
-                    - Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show another account's records.
-                    - The injected window.APPORA.data API is LOCAL-FIRST: it commits records to durable, account-scoped IndexedDB before returning success, then attempts queued cloud synchronization when online. Do not access IndexedDB directly; use only the APPORA API.
-                    - For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a local-save success message. Do not claim cloud sync succeeded unless it is confirmed separately.
-                    - For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as locally saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
-                    - Show a clear Offline / Online and pending-sync status using window.APPORA.status(); offer a manual Sync button using window.APPORA.sync(). A sync error must not hide or discard locally saved records.
-                    - The data.list() result is an array of rows shaped like {{ record_key, record_data, created_at, updated_at }}. Rebuild the app's business-record state from each row's record_data and preserve row.record_key for future edits/deletes.
-                    - Do not use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. In-memory state may be used only as a temporary display cache after cloud data is loaded.
-                    - Do not write business records under unrelated keys or to any other table. Use window.APPORA.data.list(), window.APPORA.data.save(recordKey, recordObject), and window.APPORA.data.remove(recordKey) for ALL business data.
-                    - Add visible loading, empty, and error states. Handle network and save errors visibly; never tell the user data was saved unless the cloud save succeeded.
-                    - Keep the generated app's existing business features, make the layout responsive and touch-friendly, and make every visible button work.
-                    - Never use a service-role key or any secret key. The injected client uses the public publishable key and row-level security.
-                    - Before returning HTML, mentally trace and verify each flow: first login -> load list; add -> cloud save; reload -> cloud list; logout -> clear private UI; login again -> load same records; edit -> cloud update; delete -> cloud delete.
-                    - Return one complete HTML document only, from <!DOCTYPE html> through </html>.
-                    """
-                        response = client.models.generate_content(
-                            model="gemini-3.8-flash",
-                            contents=prompt
-                        )
-                        record_gemini_usage(
-                            response, current_user_id, "generate", appora_app_id
-                        )
-                        result = (response.text or "").strip()
-                        result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
-                        result = re.sub(r"\s*```\s*$", "", result)
-                        match = re.search(
-                            r"<!DOCTYPE\s+html\b.*?</html\s*>",
-                            result,
-                            re.IGNORECASE | re.DOTALL
-                        )
-                        if not match:
-                            st.error("AI se poora HTML document nahi mila. Dobara try karein.")
-                        else:
-                            html = match.group(0).strip()
-                            if "<body" not in html.lower() or "</body>" not in html.lower():
-                                st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
+                        api_key = st.secrets["GEMINI_API_KEY"]
+                        appora_app_id = str(uuid.uuid4())
+                        with st.spinner("APPORA AI aapka app bana raha hai..."):
+                            client = genai.Client(api_key=api_key)
+                            prompt = f"""
+                        You are APPORA AI, an expert web app developer.
+                        Create a complete, self-contained, mobile-friendly web application.
+    
+                        App name: {app_name}
+                        User requirements:
+                        {idea}
+    
+                        Unique APPORA app ID: {appora_app_id}
+    
+                        Mandatory APPORA login and cloud-data requirements:
+                        - A built-in APPORA email/password Login and Sign Up gate is automatically injected into this HTML. Do not create a duplicate login form.
+                        - The built-in gate blocks access until sign-in and provides a Log out button.
+                        - Use ONLY the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
+                        - CRITICAL: implement actual cloud persistence in every create, edit, delete, and page-load path. Merely displaying the built-in login gate is NOT sufficient.
+                        - On initial page load, call window.APPORA.auth.getUser(); after a successful prior sign-in, the cached session can identify the local account while offline. Then call await window.APPORA.data.list() and render the returned records.
+                        - Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show another account's records.
+                        - The injected window.APPORA.data API is LOCAL-FIRST: it commits records to durable, account-scoped IndexedDB before returning success, then attempts queued cloud synchronization when online. Do not access IndexedDB directly; use only the APPORA API.
+                        - For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a local-save success message. Do not claim cloud sync succeeded unless it is confirmed separately.
+                        - For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as locally saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
+                        - Show a clear Offline / Online and pending-sync status using window.APPORA.status(); offer a manual Sync button using window.APPORA.sync(). A sync error must not hide or discard locally saved records.
+                        - The data.list() result is an array of rows shaped like {{ record_key, record_data, created_at, updated_at }}. Rebuild the app's business-record state from each row's record_data and preserve row.record_key for future edits/deletes.
+                        - Do not use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. In-memory state may be used only as a temporary display cache after cloud data is loaded.
+                        - Do not write business records under unrelated keys or to any other table. Use window.APPORA.data.list(), window.APPORA.data.save(recordKey, recordObject), and window.APPORA.data.remove(recordKey) for ALL business data.
+                        - Add visible loading, empty, and error states. Handle network and save errors visibly; never tell the user data was saved unless the cloud save succeeded.
+                        - Keep the generated app's existing business features, make the layout responsive and touch-friendly, and make every visible button work.
+                        - Never use a service-role key or any secret key. The injected client uses the public publishable key and row-level security.
+                        - Before returning HTML, mentally trace and verify each flow: first login -> load list; add -> cloud save; reload -> cloud list; logout -> clear private UI; login again -> load same records; edit -> cloud update; delete -> cloud delete.
+                        - Return one complete HTML document only, from <!DOCTYPE html> through </html>.
+                        """
+                            response = client.models.generate_content(
+                                model="gemini-3.8-flash",
+                                contents=prompt
+                            )
+                            record_gemini_usage(
+                                response, current_user_id, "generate", appora_app_id
+                            )
+                            result = (response.text or "").strip()
+                            result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
+                            result = re.sub(r"\s*```\s*$", "", result)
+                            match = re.search(
+                                r"<!DOCTYPE\s+html\b.*?</html\s*>",
+                                result,
+                                re.IGNORECASE | re.DOTALL
+                            )
+                            if not match:
+                                st.error("AI se poora HTML document nahi mila. Dobara try karein.")
                             else:
-                                # Explicitly request the inserted row back from Supabase.
-                                # This confirms that the database accepted and returned the saved app.
-                                html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
-                                saved_app = (
-                                    supabase.table("user_apps")
-                                    .insert({
-                                        "user_id": current_user_id,
-                                        "app_name": app_name.strip(),
-                                        "app_idea": idea.strip(),
-                                        "html_content": html,
-                                        "appora_app_id": appora_app_id
-                                    })
-                                    .select("*")
-                                    .execute()
-                                )
-
-                                if not saved_app.data:
-                                    raise RuntimeError(
-                                        "Supabase ne app save hone ki confirmation nahi di. "
-                                        "Table permissions aur database connection check karna hoga."
+                                html = match.group(0).strip()
+                                if "<body" not in html.lower() or "</body>" not in html.lower():
+                                    st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
+                                else:
+                                    # Explicitly request the inserted row back from Supabase.
+                                    # This confirms that the database accepted and returned the saved app.
+                                    html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
+                                    saved_app = (
+                                        supabase.table("user_apps")
+                                        .insert({
+                                            "user_id": current_user_id,
+                                            "app_name": app_name.strip(),
+                                            "app_idea": idea.strip(),
+                                            "html_content": html,
+                                            "appora_app_id": appora_app_id
+                                        })
+                                        .select("*")
+                                        .execute()
                                     )
-
-                                saved_row = saved_app.data[0]
-                                st.session_state.generated_html = saved_row["html_content"]
-                                st.session_state.generated_app_name = saved_row["app_name"]
-                                st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
-                                st.session_state.selected_app_id = saved_row["id"]
-                                st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
-
-                                # Reload the list from the database so My Apps immediately
-                                # reflects the confirmed saved record.
-                                refreshed_apps = (
-                                    supabase.table("user_apps")
-                                    .select("*")
-                                    .eq("user_id", current_user_id)
-                                    .order("updated_at", desc=True)
-                                    .execute()
-                                )
-                                st.session_state.my_apps = refreshed_apps.data or []
-
-                                _mark_generation_request_saved(current_user_id, request_fingerprint)
-                                st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
-                                st.rerun()
+    
+                                    if not saved_app.data:
+                                        raise RuntimeError(
+                                            "Supabase ne app save hone ki confirmation nahi di. "
+                                            "Table permissions aur database connection check karna hoga."
+                                        )
+    
+                                    saved_row = saved_app.data[0]
+                                    st.session_state.generated_html = saved_row["html_content"]
+                                    st.session_state.generated_app_name = saved_row["app_name"]
+                                    st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
+                                    st.session_state.selected_app_id = saved_row["id"]
+                                    st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
+    
+                                    # Reload the list from the database so My Apps immediately
+                                    # reflects the confirmed saved record.
+                                    refreshed_apps = (
+                                        supabase.table("user_apps")
+                                        .select("*")
+                                        .eq("user_id", current_user_id)
+                                        .order("updated_at", desc=True)
+                                        .execute()
+                                    )
+                                    st.session_state.my_apps = refreshed_apps.data or []
+    
+                                    _mark_generation_request_saved(current_user_id, request_fingerprint)
+                                    st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
+                                    st.rerun()
                     except Exception as e:
                         st.error(f"App generate karne mein error: {e}")
                     finally:
