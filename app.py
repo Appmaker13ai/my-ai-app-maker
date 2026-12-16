@@ -370,7 +370,10 @@ def render_verify_callback_diagnostic(access_token):
       <button id="appora-callback-simulation" style="background:#0f766e;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin-left:8px">
         Simulate Checkout success callback (no payment)
       </button>
-      <p id="appora-callback-diagnostic-status" role="status" aria-live="polite">Both checks use a deliberately fake order. They do not open Razorpay, create an order, charge money, or grant credits.</p>
+      <button id="appora-captured-fallback-diagnostic" style="background:#7c3aed;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin:8px 0 0">
+        Test captured-payment fallback (no payment)
+      </button>
+      <p id="appora-callback-diagnostic-status" role="status" aria-live="polite">All checks use deliberately fake IDs. They do not open Razorpay, create an order, charge money, or grant credits.</p>
     </div>
     <script>
     (() => {{
@@ -439,10 +442,43 @@ def render_verify_callback_diagnostic(access_token):
           simulateButton.disabled = false;
         }}
       }});
+
+      const capturedFallbackButton = document.getElementById("appora-captured-fallback-diagnostic");
+      capturedFallbackButton.addEventListener("click", async () => {{
+        capturedFallbackButton.disabled = true;
+        status.textContent = "Checking captured-payment fallback with fake Razorpay IDs...";
+        try {{
+          const response = await fetch(supabaseUrl + "/functions/v1/verify-captured-payment", {{
+            method: "POST",
+            headers: {{
+              "apikey": publishableKey,
+              "Authorization": "Bearer " + accessToken,
+              "Content-Type": "application/json"
+            }},
+            body: JSON.stringify({{
+              razorpay_order_id: "orderAPPORADIAGNOSTIC001",
+              razorpay_payment_id: "payAPPORADIAGNOSTIC001"
+            }})
+          }});
+          let result = {{}};
+          try {{ result = await response.json(); }} catch (_) {{}}
+          if (response.status === 404 && result.error === "Order not found for this account") {{
+            status.textContent = "Captured-payment fallback test passed: browser reached verify-captured-payment, login was accepted, and the fake order was safely rejected before contacting Razorpay. No payment/order/credits changed.";
+            status.style.color = "#087443";
+          }} else {{
+            throw new Error("HTTP " + response.status + ": " + (result.error || "Unexpected response"));
+          }}
+        }} catch (error) {{
+          status.textContent = "Captured-payment fallback test did not pass: " + (error.message || "Network error") + ". No payment was attempted.";
+          status.style.color = "#b45309";
+        }} finally {{
+          capturedFallbackButton.disabled = false;
+        }}
+      }});
     }})();
     </script>
     """
-    components.html(html, height=185, scrolling=False)
+    components.html(html, height=225, scrolling=False)
 
 
 # -------------------------------
