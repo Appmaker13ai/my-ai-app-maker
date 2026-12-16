@@ -135,6 +135,27 @@ def call_customer_apk_function(function_name, payload):
 
 
 
+
+def load_admin_billing_summary(access_token):
+    """Fetch admin-only billing data; authorization is enforced by the Staging Edge Function."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/admin-billing-summary",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        json={},
+        timeout=45,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok:
+        raise RuntimeError(result.get("error") or f"Admin billing report error ({response.status_code})")
+    return result
+
 def check_razorpay_test_config(access_token):
     """Read-only check; the Edge Function returns only safe boolean status fields."""
     response = requests.post(
@@ -2439,6 +2460,97 @@ Ensure every visible button and form works.
 
         st.markdown("## 🛡️ APPORA Admin Dashboard")
         st.write("APPORA AI par register hue customers ki details.")
+
+        # -------------------------------
+        # ADMIN BILLING & CREDIT MONITOR
+        # -------------------------------
+        with st.expander("💳 Billing & Credits Monitor", expanded=True):
+            st.caption("Read-only admin report. Customer passwords and payment secrets are never displayed.")
+            if st.button("🔄 Refresh Billing Report", key="admin_refresh_billing"):
+                st.session_state["admin_billing_refresh"] = datetime.now(timezone.utc).isoformat()
+            try:
+                admin_billing = load_admin_billing_summary(st.session_state.access_token)
+                admin_customers = admin_billing.get("customers", [])
+                admin_payments = admin_billing.get("payments", [])
+                admin_subscriptions = admin_billing.get("subscriptions", [])
+                admin_entitlements = admin_billing.get("entitlements", [])
+                admin_grants = admin_billing.get("credit_grants", [])
+
+                paid_orders = [p for p in admin_payments if p.get("status") == "paid"]
+                pending_fulfilment = [p for p in paid_orders if p.get("fulfillment_status") != "fulfilled"]
+                total_balance = sum(int(c.get("credit_balance") or 0) for c in admin_customers)
+                metric1, metric2, metric3, metric4 = st.columns(4)
+                metric1.metric("Customers", len(admin_customers))
+                metric2.metric("Paid Orders", len(paid_orders))
+                metric3.metric("Wallet Credits", total_balance)
+                metric4.metric("Fulfilment Pending", len(pending_fulfilment))
+
+                st.markdown("#### Customer balances")
+                if admin_customers:
+                    st.dataframe([{
+                        "Name": c.get("full_name") or "—",
+                        "Email": c.get("email") or "—",
+                        "Mobile": c.get("phone") or "Not provided",
+                        "Apps": c.get("apps_created", 0),
+                        "Credit Balance": c.get("credit_balance", 0),
+                        "Registered": c.get("created_at") or "—",
+                    } for c in admin_customers], use_container_width=True, hide_index=True)
+                else:
+                    st.info("No customer records found.")
+
+                st.markdown("#### Payment history")
+                if admin_payments:
+                    st.dataframe([{
+                        "Date": p.get("created_at") or "—",
+                        "Product": p.get("product_code") or "—",
+                        "Amount (₹)": round(int(p.get("amount_paise") or 0) / 100, 2),
+                        "Status": p.get("status") or "—",
+                        "Fulfilment": p.get("fulfillment_status") or "—",
+                        "Paid At": p.get("paid_at") or "—",
+                    } for p in admin_payments], use_container_width=True, hide_index=True)
+                else:
+                    st.info("No payment orders found.")
+
+                st.markdown("#### Active and historical subscriptions")
+                if admin_subscriptions:
+                    st.dataframe([{
+                        "Plan": x.get("plan_code"),
+                        "Interval": x.get("billing_interval"),
+                        "Status": x.get("status"),
+                        "Starts": x.get("starts_at"),
+                        "Expires": x.get("ends_at"),
+                    } for x in admin_subscriptions], use_container_width=True, hide_index=True)
+                else:
+                    st.info("No subscriptions found.")
+
+                st.markdown("#### App entitlements")
+                if admin_entitlements:
+                    st.dataframe([{
+                        "App ID": x.get("app_id"),
+                        "Type": x.get("entitlement_type"),
+                        "Format": x.get("app_format"),
+                        "Purchased": x.get("created_at"),
+                        "Used At": x.get("used_at") or "Unused",
+                    } for x in admin_entitlements], use_container_width=True, hide_index=True)
+                else:
+                    st.info("No app entitlements found.")
+
+                st.markdown("#### Credit grants and expiry")
+                if admin_grants:
+                    st.dataframe([{
+                        "Customer ID": x.get("user_id"),
+                        "Type": x.get("grant_type"),
+                        "Source": x.get("source"),
+                        "Granted": x.get("granted_amount"),
+                        "Remaining": x.get("remaining_amount"),
+                        "Expires": x.get("expires_at") or "No expiry",
+                    } for x in admin_grants], use_container_width=True, hide_index=True)
+                else:
+                    st.info("No credit grants found.")
+
+                st.caption("Report is capped at 500 rows per section. Pending fulfilment is highlighted for support follow-up.")
+            except Exception as billing_admin_error:
+                st.error(f"Billing report load error: {billing_admin_error}")
 
 
         # -------------------------------
