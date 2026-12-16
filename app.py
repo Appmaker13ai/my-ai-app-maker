@@ -2134,49 +2134,7 @@ else:
                                 if "<body" not in html.lower() or "</body>" not in html.lower():
                                     st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
                                 else:
-                                    # Explicitly request the inserted row back from Supabase.
-                                    # This confirms that the database accepted and returned the saved app.
-                                    html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
-                                    saved_app = (
-                                        supabase.table("user_apps")
-                                        .insert({
-                                            "user_id": current_user_id,
-                                            "app_name": app_name.strip(),
-                                            "app_idea": idea.strip(),
-                                            "html_content": html,
-                                            "appora_app_id": appora_app_id
-                                        })
-                                        .select("*")
-                                        .execute()
-                                    )
-    
-                                    if not saved_app.data:
-                                        raise RuntimeError(
-                                            "Supabase ne app save hone ki confirmation nahi di. "
-                                            "Table permissions aur database connection check karna hoga."
-                                        )
-    
-                                    ai_app_saved = True
-
-                                    saved_row = saved_app.data[0]
-                                    st.session_state.generated_html = saved_row["html_content"]
-                                    st.session_state.generated_app_name = saved_row["app_name"]
-                                    st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
-                                    st.session_state.selected_app_id = saved_row["id"]
-                                    st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
-    
-                                    # Reload the list from the database so My Apps immediately
-                                    # reflects the confirmed saved record.
-                                    refreshed_apps = (
-                                        supabase.table("user_apps")
-                                        .select("*")
-                                        .eq("user_id", current_user_id)
-                                        .order("updated_at", desc=True)
-                                        .execute()
-                                    )
-                                    st.session_state.my_apps = refreshed_apps.data or []
-    
-                                    _mark_generation_request_saved(current_user_id, request_fingerprint)
+                                    # Calculate provider usage before committing the app and Credits together.
                                     usage = getattr(response, "usage_metadata", None)
                                     if usage is None:
                                         actual_ai_credits = ai_reserved_credits
@@ -2202,13 +2160,54 @@ else:
                                             "gross_margin": str(actual_quote["gross_margin"]),
                                         }
                                     if actual_ai_credits > ai_reserved_credits:
-                                        raise RuntimeError("Actual AI usage exceeded reserved Credits; settlement requires Admin review.")
-                                    call_ai_credit_billing(
-                                        "settle", ai_request_id,
+                                        raise RuntimeError("Actual AI usage exceeded reserved Credits; safe settlement needs Admin review.")
+
+                                    html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
+                                    save_result = call_ai_credit_billing(
+                                        "save_generate", ai_request_id,
+                                        app_name=app_name.strip(),
+                                        app_idea=idea.strip(),
+                                        html_content=html,
+                                        appora_app_id=str(appora_app_id),
                                         actual_credits=actual_ai_credits,
-                                        usage_metadata=usage_details
+                                        usage_metadata=usage_details,
                                     )
+                                    saved_app_id = save_result.get("app_id")
+                                    if not saved_app_id:
+                                        raise RuntimeError("Atomic save confirmation mein App ID nahi mili; Admin review zaroori hai.")
+
+                                    # The database transaction has saved the app and settled Credits.
+                                    # Never release this reservation after this point.
+                                    ai_app_saved = True
                                     ai_reservation_active = False
+                                    _mark_generation_request_saved(current_user_id, request_fingerprint)
+
+                                    saved_app = (
+                                        supabase.table("user_apps")
+                                        .select("*")
+                                        .eq("id", saved_app_id)
+                                        .eq("user_id", current_user_id)
+                                        .single()
+                                        .execute()
+                                    )
+                                    if not saved_app.data:
+                                        raise RuntimeError("App aur Credits atomic transaction mein confirm hain, lekin app details reload nahi hui. My Apps refresh karein.")
+
+                                    saved_row = saved_app.data
+                                    st.session_state.generated_html = saved_row["html_content"]
+                                    st.session_state.generated_app_name = saved_row["app_name"]
+                                    st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
+                                    st.session_state.selected_app_id = saved_row["id"]
+                                    st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
+
+                                    refreshed_apps = (
+                                        supabase.table("user_apps")
+                                        .select("*")
+                                        .eq("user_id", current_user_id)
+                                        .order("updated_at", desc=True)
+                                        .execute()
+                                    )
+                                    st.session_state.my_apps = refreshed_apps.data or []
                                     st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
                                     st.rerun()
                     except Exception as e:
