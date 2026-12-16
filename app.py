@@ -2104,9 +2104,9 @@ else:
         st.divider()
         st.markdown("### ✏️ Edit Your App")
         selected_edit_format = st.selectbox(
-            "Paid edit format",
+            "Existing legacy edit access",
             options=["html", "apk"],
-            format_func=lambda value: "HTML edit — ₹19" if value == "html" else "APK edit — ₹49",
+            format_func=lambda value: "HTML edit (legacy entitlement)" if value == "html" else "APK edit (legacy entitlement)",
             key="appora_paid_edit_format",
         )
         selected_edit_app_id = st.session_state.get("selected_app_id")
@@ -2115,7 +2115,7 @@ else:
             else selected_edit_app_id in apk_edit_app_ids
         ) if selected_edit_app_id else False
         if not has_paid_edit:
-            st.caption("Is format ke liye pehle paid edit pack khareedein. Har AI modification ek paid edit use karega.")
+            st.caption("New paid edit packs band hain. Sirf pehle se valid legacy edit entitlements yahan use ho sakte hain; Credit-based AI editing rollout pending hai.")
         edit_request = st.text_area(
             "App mein kya badalna hai?",
             placeholder="Example: Login page add karo, button ka colour badlo, sales report feature jodo...",
