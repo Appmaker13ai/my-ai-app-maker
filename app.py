@@ -234,10 +234,10 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
     key_json = json.dumps(st.secrets["SUPABASE_PUBLISHABLE_KEY"]).replace("</", "<\\/")
     html = f"""
     <div style="font-family:Arial,sans-serif;padding:12px;color:#172033">
-      <p><b>Staging Test Mode only</b> — ${product_name}; ₹${amount_label}.
+      <p><b>Staging Test Mode only</b> — {product_name}; ₹{amount_label}.
       A newly verified test payment grants this selected product to this Staging account.</p>
       <button id="appora-pay" style="background:#2563eb;color:white;border:0;border-radius:8px;padding:12px 20px;font-weight:700">
-        Pay ₹${amount_label} Test Order
+        Pay ₹{amount_label} Test Order
       </button>
       <button id="appora-retry-verify" style="display:none;margin-left:8px;background:#0f766e;color:white;border:0;border-radius:8px;padding:12px 16px;font-weight:700">
         Retry verification only
@@ -1835,7 +1835,7 @@ else:
                         st.session_state.access_token
                     )
                     st.session_state["appora_pending_test_order"] = test_order
-                    st.success("Test order create ho gaya. Ab neeche Pay button dabayein.")
+                    st.success("Test order create ho gaya. Abhi koi payment nahi hui; aapko dobara payment karne ki zaroorat nahi hai.")
                 except Exception as error:
                     st.error(f"Test order create nahi hua: {error}")
 
@@ -1853,12 +1853,14 @@ else:
             st.markdown("**Existing captured test payment ko reconcile karein**")
             reconcile_order_id = st.text_input(
                 "Razorpay Order ID",
-                value="order_UCaxVhWxN38qWL",
+                value="",
+                placeholder="Enter a new Staging test order ID only",
                 key="appora_reconcile_order_id",
             )
             reconcile_payment_id = st.text_input(
                 "Razorpay Payment ID",
-                value="pay_UCayzKV6QioV9u",
+                value="",
+                placeholder="Enter the matching Staging test payment ID",
                 key="appora_reconcile_payment_id",
             )
             if st.button("Verify existing ₹9 test payment", key="appora_reconcile_test_payment"):
