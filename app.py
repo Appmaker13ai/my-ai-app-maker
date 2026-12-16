@@ -373,6 +373,9 @@ def render_verify_callback_diagnostic(access_token):
       <button id="appora-captured-fallback-diagnostic" style="background:#7c3aed;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin:8px 0 0">
         Test captured-payment fallback (no payment)
       </button>
+      <button id="appora-failure-callback-simulation" style="background:#b45309;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin:8px 0 0 8px">
+        Simulate payment.failed callback (no payment)
+      </button>
       <p id="appora-callback-diagnostic-status" role="status" aria-live="polite">All checks use deliberately fake IDs. They do not open Razorpay, create an order, charge money, or grant credits.</p>
     </div>
     <script>
@@ -383,6 +386,31 @@ def render_verify_callback_diagnostic(access_token):
       const button = document.getElementById("appora-callback-diagnostic");
       const simulateButton = document.getElementById("appora-callback-simulation");
       const status = document.getElementById("appora-callback-diagnostic-status");
+      const failureSimulationButton = document.getElementById("appora-failure-callback-simulation");
+
+      async function simulatedPaymentFailedHandler(event) {{
+        const error = event && event.error ? event.error : {{}};
+        const metadata = error.metadata || {{}};
+        const failedOrderId = metadata.order_id || "order_appora_failure_callback_no_payment";
+        const failedPaymentId = metadata.payment_id;
+        if (!failedPaymentId || !failedOrderId) return "missing-id-handled";
+        const response = await fetch(supabaseUrl + "/functions/v1/verify-captured-payment", {{
+          method: "POST",
+          headers: {{
+            "apikey": publishableKey,
+            "Authorization": "Bearer " + accessToken,
+            "Content-Type": "application/json"
+          }},
+          body: JSON.stringify({{
+            razorpay_order_id: failedOrderId,
+            razorpay_payment_id: failedPaymentId
+          }})
+        }});
+        let result = {{}};
+        try {{ result = await response.json(); }} catch (_) {{}}
+        if (response.status === 404 && result.error === "Order not found for this account") return "safely-rejected";
+        throw new Error("HTTP " + response.status + ": " + (result.error || "Unexpected response"));
+      }}
 
       async function simulatedCheckoutSuccessHandler(payment) {{
         if (!payment || !payment.razorpay_order_id || !payment.razorpay_payment_id || !payment.razorpay_signature) {{
@@ -440,6 +468,33 @@ def render_verify_callback_diagnostic(access_token):
           status.style.color = "#b45309";
         }} finally {{
           simulateButton.disabled = false;
+        }}
+      }});
+
+      failureSimulationButton.addEventListener("click", async () => {{
+        failureSimulationButton.disabled = true;
+        status.textContent = "Simulating payment.failed callback with fake event metadata...";
+        try {{
+          const result = await simulatedPaymentFailedHandler({{
+            error: {{
+              description: "Simulated failure event — no real payment",
+              metadata: {{
+                order_id: "order_APPORAFAILURE001",
+                payment_id: "pay_APPORAFAILURE001"
+              }}
+            }}
+          }});
+          const missingIdResult = await simulatedPaymentFailedHandler({{
+            error: {{ description: "Simulated event without payment ID", metadata: {{ order_id: "order_APPORAFAILURE002" }} }}
+          }});
+          if (result !== "safely-rejected" || missingIdResult !== "missing-id-handled") throw new Error("Unexpected failure callback branch result");
+          status.textContent = "Failure callback simulation passed: fake payment.failed event reached verify-captured-payment and was safely rejected; missing-payment-ID branch was also handled without a request. No payment/order/credits changed. This does not trigger Razorpay's live SDK event.";
+          status.style.color = "#087443";
+        }} catch (error) {{
+          status.textContent = "Failure callback simulation did not pass: " + (error.message || "Network error") + ". No payment was attempted.";
+          status.style.color = "#b45309";
+        }} finally {{
+          failureSimulationButton.disabled = false;
         }}
       }});
 
