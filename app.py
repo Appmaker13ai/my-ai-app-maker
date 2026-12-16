@@ -2157,6 +2157,26 @@ else:
                                         )
     
                                     ai_app_saved = True
+
+                                    saved_row = saved_app.data[0]
+                                    st.session_state.generated_html = saved_row["html_content"]
+                                    st.session_state.generated_app_name = saved_row["app_name"]
+                                    st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
+                                    st.session_state.selected_app_id = saved_row["id"]
+                                    st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
+    
+                                    # Reload the list from the database so My Apps immediately
+                                    # reflects the confirmed saved record.
+                                    refreshed_apps = (
+                                        supabase.table("user_apps")
+                                        .select("*")
+                                        .eq("user_id", current_user_id)
+                                        .order("updated_at", desc=True)
+                                        .execute()
+                                    )
+                                    st.session_state.my_apps = refreshed_apps.data or []
+    
+                                    _mark_generation_request_saved(current_user_id, request_fingerprint)
                                     usage = getattr(response, "usage_metadata", None)
                                     if usage is None:
                                         actual_ai_credits = ai_reserved_credits
@@ -2189,26 +2209,6 @@ else:
                                         usage_metadata=usage_details
                                     )
                                     ai_reservation_active = False
-
-                                    saved_row = saved_app.data[0]
-                                    st.session_state.generated_html = saved_row["html_content"]
-                                    st.session_state.generated_app_name = saved_row["app_name"]
-                                    st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
-                                    st.session_state.selected_app_id = saved_row["id"]
-                                    st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
-    
-                                    # Reload the list from the database so My Apps immediately
-                                    # reflects the confirmed saved record.
-                                    refreshed_apps = (
-                                        supabase.table("user_apps")
-                                        .select("*")
-                                        .eq("user_id", current_user_id)
-                                        .order("updated_at", desc=True)
-                                        .execute()
-                                    )
-                                    st.session_state.my_apps = refreshed_apps.data or []
-    
-                                    _mark_generation_request_saved(current_user_id, request_fingerprint)
                                     st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
                                     st.rerun()
                     except Exception as e:
