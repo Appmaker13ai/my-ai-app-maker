@@ -301,7 +301,10 @@ def render_verify_callback_diagnostic(access_token):
       <button id="appora-callback-diagnostic" style="background:#475569;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700">
         Test verification connection (no payment)
       </button>
-      <p id="appora-callback-diagnostic-status" role="status" aria-live="polite">This safe check sends a deliberately fake order ID. It does not open Razorpay, create an order, or charge money.</p>
+      <button id="appora-callback-simulation" style="background:#0f766e;color:white;border:0;border-radius:8px;padding:10px 14px;font-weight:700;margin-left:8px">
+        Simulate Checkout success callback (no payment)
+      </button>
+      <p id="appora-callback-diagnostic-status" role="status" aria-live="polite">Both checks use a deliberately fake order. They do not open Razorpay, create an order, charge money, or grant credits.</p>
     </div>
     <script>
     (() => {{
@@ -309,44 +312,71 @@ def render_verify_callback_diagnostic(access_token):
       const supabaseUrl = {url_json};
       const publishableKey = {key_json};
       const button = document.getElementById("appora-callback-diagnostic");
+      const simulateButton = document.getElementById("appora-callback-simulation");
       const status = document.getElementById("appora-callback-diagnostic-status");
+
+      async function simulatedCheckoutSuccessHandler(payment) {{
+        if (!payment || !payment.razorpay_order_id || !payment.razorpay_payment_id || !payment.razorpay_signature) {{
+          throw new Error("Fake Checkout response is incomplete.");
+        }}
+        const response = await fetch(supabaseUrl + "/functions/v1/verify-payment", {{
+          method: "POST",
+          headers: {{
+            "apikey": publishableKey,
+            "Authorization": "Bearer " + accessToken,
+            "Content-Type": "application/json"
+          }},
+          body: JSON.stringify(payment)
+        }});
+        let result = {{}};
+        try {{ result = await response.json(); }} catch (_) {{}}
+        if (response.status === 404 && result.error === "Order not found for this account") {{
+          return "passed";
+        }}
+        throw new Error("HTTP " + response.status + ": " + (result.error || "Unexpected response"));
+      }}
+
       button.addEventListener("click", async () => {{
         button.disabled = true;
         status.textContent = "Checking secure verification endpoint...";
         try {{
-          const response = await fetch(supabaseUrl + "/functions/v1/verify-payment", {{
-            method: "POST",
-            headers: {{
-              "apikey": publishableKey,
-              "Authorization": "Bearer " + accessToken,
-              "Content-Type": "application/json"
-            }},
-            body: JSON.stringify({{
-              razorpay_order_id: "order_appora_callback_diagnostic_no_payment",
-              razorpay_payment_id: "pay_appora_callback_diagnostic_no_payment",
-              razorpay_signature: "0".repeat(64)
-            }})
+          const result = await simulatedCheckoutSuccessHandler({{
+            razorpay_order_id: "order_appora_callback_diagnostic_no_payment",
+            razorpay_payment_id: "pay_appora_callback_diagnostic_no_payment",
+            razorpay_signature: "0".repeat(64)
           }});
-          let result = {{}};
-          try {{ result = await response.json(); }} catch (_) {{}}
-          if (response.status === 404 && result.error === "Order not found for this account") {{
-            status.textContent = "Connection test passed: browser reached verify-payment, login was accepted, and the fake order was safely rejected. No payment/order/credits changed.";
-            status.style.color = "#087443";
-          }} else {{
-            status.textContent = "Connection test did not pass (HTTP " + response.status + "): " + (result.error || "Unexpected response") + ". No payment was attempted.";
-            status.style.color = "#b45309";
-          }}
+          status.textContent = "Connection test passed: browser reached verify-payment, login was accepted, and the fake order was safely rejected. No payment/order/credits changed.";
+          status.style.color = "#087443";
         }} catch (error) {{
-          status.textContent = "Connection test could not reach the verification service: " + (error.message || "Network error") + ". No payment was attempted.";
+          status.textContent = "Connection test did not pass: " + (error.message || "Network error") + ". No payment was attempted.";
           status.style.color = "#b45309";
         }} finally {{
           button.disabled = false;
         }}
       }});
+
+      simulateButton.addEventListener("click", async () => {{
+        simulateButton.disabled = true;
+        status.textContent = "Simulating Checkout success handler with fake payment details...";
+        try {{
+          await simulatedCheckoutSuccessHandler({{
+            razorpay_order_id: "order_appora_simulated_checkout_no_payment",
+            razorpay_payment_id: "pay_appora_simulated_checkout_no_payment",
+            razorpay_signature: "0".repeat(64)
+          }});
+          status.textContent = "Simulation passed: fake Checkout success handler ran and called verify-payment; server safely rejected the fake order. No payment/order/credits changed. This does not test Razorpay's live Checkout SDK event.";
+          status.style.color = "#087443";
+        }} catch (error) {{
+          status.textContent = "Simulation did not pass: " + (error.message || "Network error") + ". No payment was attempted.";
+          status.style.color = "#b45309";
+        }} finally {{
+          simulateButton.disabled = false;
+        }}
+      }});
     }})();
     </script>
     """
-    components.html(html, height=145, scrolling=False)
+    components.html(html, height=185, scrolling=False)
 
 
 # -------------------------------
