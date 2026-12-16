@@ -46,10 +46,13 @@ Each customer-requested AI modification to an existing app is a separately charg
 | Android APK app | ₹49 |
 
 - Charge applies to each submitted edit request for the selected app format.
-- A successful edit does not remove the customer's existing repeat-download entitlement for the purchased format. Downloading that same purchased format again remains free.
+- After a verified HTML edit payment (₹19), the customer can download the updated HTML version of that app. After a verified APK edit payment (₹49), the customer can download the updated APK version of that app.
+- An edit payment unlocks only the format that was edited and paid for. An HTML edit payment does not unlock an APK download, and an APK edit payment does not unlock an HTML download. The other format requires its own applicable purchase.
+- The updated paid format can be downloaded again without another charge, as many times as needed. This repeat-download entitlement remains attached to the customer's account and app.
+- A successful edit does not remove the customer's existing repeat-download entitlement for the purchased format.
 - Editing an HTML app and editing an APK app are priced according to the format being edited.
 - Do not charge for simply re-downloading an unchanged previously purchased version.
-- The edit payment must be verified server-side before the AI modification starts; do not trust a client-side payment-success flag.
+- The edit payment must be verified server-side before the AI modification starts; do not trust a client-side payment-success flag. The updated file must not be released as a paid deliverable until the matching edit payment is verified.
 
 **Implementation status:** Prices are approved product policy, but edit-payment collection and enforcement are not yet implemented or live.
 
