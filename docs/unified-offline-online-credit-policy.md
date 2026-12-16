@@ -36,6 +36,23 @@ A successful one-time payment grants a permanent repeat-download entitlement for
 
 **Implementation status:** This is an approved product rule, not yet enforced by the payment system. Until Razorpay order creation, server-side payment verification, and per-app/per-format entitlement storage are implemented and tested, do not claim that paid entitlements are live.
 
+### Paid app edits (approved 2026-12-16)
+
+Each customer-requested AI modification to an existing app is a separately chargeable edit:
+
+| App format being edited | Price per edit request |
+|---|---:|
+| HTML app | ₹19 |
+| Android APK app | ₹49 |
+
+- Charge applies to each submitted edit request for the selected app format.
+- A successful edit does not remove the customer's existing repeat-download entitlement for the purchased format. Downloading that same purchased format again remains free.
+- Editing an HTML app and editing an APK app are priced according to the format being edited.
+- Do not charge for simply re-downloading an unchanged previously purchased version.
+- The edit payment must be verified server-side before the AI modification starts; do not trust a client-side payment-success flag.
+
+**Implementation status:** Prices are approved product policy, but edit-payment collection and enforcement are not yet implemented or live.
+
 ### One-time credit top-ups (approved 2026-12-16)
 | Pack | Credits | Price |
 |---|---:|---:|
