@@ -314,10 +314,28 @@ def apply_html_edit_patch(original_html, response_text):
         raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
     if not raw or len(raw) > 60000:
         raise RuntimeError("AI patch response khali ya bahut bada hai; purana app surakshit hai.")
+    # Gemini may occasionally wrap otherwise-valid JSON in a short explanation or
+    # Markdown fence. Recover the first complete JSON object without weakening
+    # the exact-anchor and HTML safety checks below.
+    patch = None
+    parse_error = None
     try:
         patch = json.loads(raw)
     except Exception as exc:
-        raise RuntimeError("AI ne valid JSON edit patch nahi diya; purana app surakshit hai.") from exc
+        parse_error = exc
+        decoder = json.JSONDecoder()
+        for start, char in enumerate(raw):
+            if char != "{":
+                continue
+            try:
+                candidate, _end = decoder.raw_decode(raw[start:])
+                if isinstance(candidate, dict):
+                    patch = candidate
+                    break
+            except Exception:
+                continue
+    if patch is None:
+        raise RuntimeError("AI ne valid JSON edit patch nahi diya; purana app surakshit hai.") from parse_error
     if not isinstance(patch, dict) or not isinstance(patch.get("operations"), list):
         raise RuntimeError("AI edit patch ka format sahi nahi hai; purana app surakshit hai.")
     operations = patch["operations"]
@@ -2566,6 +2584,12 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                         st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
                         st.rerun()
                 except Exception as e:
+                    # Keep technical diagnostics in server logs only; never expose
+                    # Gemini/provider internals or HTML snippets to customers.
+                    print(
+                        "APPORA AI edit failed: "
+                        f"{type(e).__name__}: {str(e)[:500]}"
+                    )
                     if count_edit_failure:
                         try:
                             failure_result = call_ai_credit_billing(
