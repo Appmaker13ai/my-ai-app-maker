@@ -289,6 +289,51 @@ def call_ai_credit_billing(action, request_id, user_id, **payload):
 
 
 
+
+def queue_ai_generation_job(payload):
+    """Create a durable server-side job; Gemini generation runs in GitHub Actions."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/stage-ai-generation",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {st.session_state.access_token}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=45,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if response.status_code == 402:
+        raise RuntimeError("AI generation ke liye paryapt Credits nahi hain.")
+    if not response.ok or not result.get("ok"):
+        raise RuntimeError(result.get("error") or "AI generation job queue nahi ho saki.")
+    return result
+
+
+def get_ai_generation_job_status():
+    """Restore the customer's most recent durable generation job after a refresh."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/get-ai-generation-status",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {st.session_state.access_token}",
+            "Content-Type": "application/json",
+        },
+        json={},
+        timeout=20,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok or not result.get("ok"):
+        raise RuntimeError(result.get("error") or "Generation status load nahi ho saka.")
+    return result.get("job")
+
+
 def is_transient_gemini_error(error):
     """Provider/network failures do not count against the customer's app."""
     code = getattr(error, "code", None) or getattr(error, "status_code", None)
@@ -2280,189 +2325,74 @@ else:
         height=150
     )
 
-    # GENERATE APP
+    # GENERATE APP — queue durably, then let the server-side worker continue.
     if st.button("🚀 Generate My App"):
-
         if not app_name.strip() or not idea.strip():
             st.warning("App ka naam aur zaroorat dono likhein.")
         else:
             request_fingerprint = _generation_request_fingerprint(app_name, idea)
             if _was_generation_request_saved(current_user_id, request_fingerprint):
-                st.warning("Yahi App Request abhi save ho chuki hai. Dobara kharch se bachne ke liye wahi request phir se generate nahi ki gayi.")
+                st.warning("Yahi App Request pehle hi save ho chuki hai. Dobara generate nahi ki gayi.")
             else:
-                generation_lock = _get_generation_lock(current_user_id)
-                if not generation_lock.acquire(blocking=False):
-                    st.warning("Aapki ek App Generation pehle se chal rahi hai. Kripya uske poora hone ka intezar karein.")
-                else:
-                    ai_request_id = str(uuid.uuid4())
-                    ai_reservation_active = False
-                    ai_app_saved = False
-                    ai_reserved_credits = 0
-                    try:
-                        api_key = st.secrets["GEMINI_API_KEY"]
-                        appora_app_id = str(uuid.uuid4())
-                        with st.spinner("APPORA AI aapka app bana raha hai..."):
-                            client = genai.Client(api_key=api_key)
-                            prompt = f"""
-                        You are APPORA AI, an expert web app developer.
-                        Create a complete, self-contained, mobile-friendly web application.
+                ai_request_id = str(uuid.uuid4())
+                appora_app_id = str(uuid.uuid4())
+                try:
+                    api_key = st.secrets["GEMINI_API_KEY"]
+                    client = genai.Client(api_key=api_key)
+                    prompt = f"""
+You are APPORA AI, an expert web app developer.
+Create a complete, self-contained, mobile-friendly web application.
+
+App name: {app_name.strip()}
+User requirements:
+{idea.strip()}
+
+Unique APPORA app ID: {appora_app_id}
+
+Mandatory APPORA login and cloud-data requirements:
+- A built-in APPORA email/password Login and Sign Up gate is automatically injected into this HTML. Do not create a duplicate login form.
+- The built-in gate blocks access until sign-in and provides a Log out button.
+- Use ONLY the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
+- CRITICAL: implement actual cloud persistence in every create, edit, delete, and page-load path. Merely displaying the built-in login gate is NOT sufficient.
+- On initial page load, call window.APPORA.auth.getUser(); after a successful prior sign-in, the cached session can identify the local account while offline. Then call await window.APPORA.data.list() and render the returned records.
+- Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show another account's records.
+- The injected window.APPORA.data API is LOCAL-FIRST: it commits records to durable, account-scoped IndexedDB before returning success, then attempts queued cloud synchronization when online. Do not access IndexedDB directly; use only the APPORA API.
+- For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a local-save success message. Do not claim cloud sync succeeded unless it is confirmed separately.
+- For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as locally saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
+- Show a clear Offline / Online and pending-sync status using window.APPORA.status(); offer a manual Sync button using window.APPORA.sync(). A sync error must not hide or discard locally saved records.
+- The data.list() result is an array of rows shaped like { record_key, record_data, created_at, updated_at }. Rebuild the app's business-record state from each row's record_data and preserve row.record_key for future edits/deletes.
+- Do not use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. In-memory state may be used only as a temporary display cache after cloud data is loaded.
+- Do not write business records under unrelated keys or to any other table. Use window.APPORA.data.list(), window.APPORA.data.save(recordKey, recordObject), and window.APPORA.data.remove(recordKey) for ALL business data.
+- Add visible loading, empty, and error states. Handle network and save errors visibly; never tell the user data was saved unless the cloud save succeeded.
+- Keep the generated app's existing business features, make the layout responsive and touch-friendly, and make every visible button work.
+- Never use a service-role key or any secret key. The injected client uses the public publishable key and row-level security.
+- Before returning HTML, mentally trace and verify each flow: first login -> load list; add -> cloud save; reload -> cloud list; logout -> clear private UI; login again -> load same records; edit -> cloud update; delete -> cloud delete.
+- Return one complete HTML document only, from <!DOCTYPE html> through </html>.
+"""
+                    with st.spinner("Generation request prepare ho rahi hai..."):
+                        token_estimate = client.models.count_tokens(
+                            model="gemini-3.8-flash", contents=prompt
+                        )
+                    prompt_token_estimate = int(getattr(token_estimate, "total_tokens", 0) or 0)
+                    if prompt_token_estimate <= 0:
+                        raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye request roki gayi.")
+                    reserve_quote = price_usage(prompt_token_estimate, 0, 8192)
+                    reserved_credits = int(reserve_quote["credits_to_charge"])
+                    queued = queue_ai_generation_job({
+                        "request_id": ai_request_id,
+                        "appora_app_id": appora_app_id,
+                        "app_name": app_name.strip(),
+                        "app_idea": idea.strip(),
+                        "prompt": prompt,
+                        "reserved_credits": reserved_credits,
+                    })
+                    st.session_state["appora_generation_job_id"] = queued.get("job_id")
+                    st.session_state["appora_generation_job_status"] = queued.get("status", "queued")
+                    st.info("Aapka app background mein banne ke liye queue ho gaya hai. Browser refresh karne par bhi generation chalti rahegi.")
+                    st.rerun()
+                except Exception as error:
+                    st.error(f"Generation request start nahi ho saki: {error}")
     
-                        App name: {app_name}
-                        User requirements:
-                        {idea}
-    
-                        Unique APPORA app ID: {appora_app_id}
-    
-                        Mandatory APPORA login and cloud-data requirements:
-                        - A built-in APPORA email/password Login and Sign Up gate is automatically injected into this HTML. Do not create a duplicate login form.
-                        - The built-in gate blocks access until sign-in and provides a Log out button.
-                        - Use ONLY the already-injected global JavaScript API window.APPORA. Do not create another Supabase client and do not hardcode credentials.
-                        - CRITICAL: implement actual cloud persistence in every create, edit, delete, and page-load path. Merely displaying the built-in login gate is NOT sufficient.
-                        - On initial page load, call window.APPORA.auth.getUser(); after a successful prior sign-in, the cached session can identify the local account while offline. Then call await window.APPORA.data.list() and render the returned records.
-                        - Register window.APPORA.auth.onChange(async (event, session) => ...) and whenever a user signs in or the session is restored, call window.APPORA.data.list() again and refresh the visible UI. When signed out, clear in-memory business records and do not show another account's records.
-                        - The injected window.APPORA.data API is LOCAL-FIRST: it commits records to durable, account-scoped IndexedDB before returning success, then attempts queued cloud synchronization when online. Do not access IndexedDB directly; use only the APPORA API.
-                        - For every new business record, create a stable unique string key (for example "customer:" + crypto.randomUUID()), then await window.APPORA.data.save(recordKey, completeRecordObject) BEFORE showing a local-save success message. Do not claim cloud sync succeeded unless it is confirmed separately.
-                        - For every edit, await window.APPORA.data.save(existingRecordKey, updatedCompleteRecordObject) before updating the UI as locally saved. For every delete, await window.APPORA.data.remove(existingRecordKey) before removing it from the UI.
-                        - Show a clear Offline / Online and pending-sync status using window.APPORA.status(); offer a manual Sync button using window.APPORA.sync(). A sync error must not hide or discard locally saved records.
-                        - The data.list() result is an array of rows shaped like {{ record_key, record_data, created_at, updated_at }}. Rebuild the app's business-record state from each row's record_data and preserve row.record_key for future edits/deletes.
-                        - Do not use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. In-memory state may be used only as a temporary display cache after cloud data is loaded.
-                        - Do not write business records under unrelated keys or to any other table. Use window.APPORA.data.list(), window.APPORA.data.save(recordKey, recordObject), and window.APPORA.data.remove(recordKey) for ALL business data.
-                        - Add visible loading, empty, and error states. Handle network and save errors visibly; never tell the user data was saved unless the cloud save succeeded.
-                        - Keep the generated app's existing business features, make the layout responsive and touch-friendly, and make every visible button work.
-                        - Never use a service-role key or any secret key. The injected client uses the public publishable key and row-level security.
-                        - Before returning HTML, mentally trace and verify each flow: first login -> load list; add -> cloud save; reload -> cloud list; logout -> clear private UI; login again -> load same records; edit -> cloud update; delete -> cloud delete.
-                        - Return one complete HTML document only, from <!DOCTYPE html> through </html>.
-                        """
-                            token_estimate = client.models.count_tokens(
-                                model="gemini-3.8-flash", contents=prompt
-                            )
-                            prompt_token_estimate = int(getattr(token_estimate, "total_tokens", 0) or 0)
-                            if prompt_token_estimate <= 0:
-                                raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye AI request roki gayi.")
-                            reserve_quote = price_usage(prompt_token_estimate, 0, 8192)
-                            ai_reserved_credits = int(reserve_quote["credits_to_charge"])
-                            # Mark the reservation as potentially active before the network call.
-                            # The final release is safe even if the reserve request never reached Supabase.
-                            ai_reservation_active = True
-                            reserve_result = call_ai_credit_billing(
-                                "reserve", ai_request_id, user_id=current_user_id,
-                                amount=ai_reserved_credits, operation_type="generate"
-                            )
-                            if reserve_result.get("status") != "reserved":
-                                raise RuntimeError("AI Credits reservation confirm nahi hui; generation start nahi ki gayi.")
-                            response = client.models.generate_content(
-                                model="gemini-3.8-flash",
-                                contents=prompt,
-                                config={"max_output_tokens": 8192}
-                            )
-                            record_gemini_usage(
-                                response, current_user_id, "generate", appora_app_id
-                            )
-                            result = (response.text or "").strip()
-                            result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
-                            result = re.sub(r"\s*```\s*$", "", result)
-                            match = re.search(
-                                r"<!DOCTYPE\s+html\b.*?</html\s*>",
-                                result,
-                                re.IGNORECASE | re.DOTALL
-                            )
-                            if not match:
-                                st.error("AI se poora HTML document nahi mila. Dobara try karein.")
-                            else:
-                                html = match.group(0).strip()
-                                if "<body" not in html.lower() or "</body>" not in html.lower():
-                                    st.error("HTML adhura lag raha hai, isliye save nahi kiya. Dobara generate karein.")
-                                else:
-                                    # Calculate provider usage before committing the app and Credits together.
-                                    usage = getattr(response, "usage_metadata", None)
-                                    if usage is None:
-                                        actual_ai_credits = ai_reserved_credits
-                                        usage_details = {
-                                            "model_id": "gemini-3.8-flash",
-                                            "pricing_version": "usage-metadata-missing-full-reservation",
-                                            "usage_metadata_missing": True,
-                                        }
-                                    else:
-                                        prompt_used = int(getattr(usage, "prompt_token_count", 0) or 0)
-                                        candidate_used = int(getattr(usage, "candidates_token_count", 0) or 0)
-                                        thinking_used = int(getattr(usage, "thoughts_token_count", 0) or 0)
-                                        actual_quote = price_usage(prompt_used, candidate_used, thinking_used)
-                                        actual_ai_credits = int(actual_quote["credits_to_charge"])
-                                        usage_details = {
-                                            "model_id": actual_quote["model_id"],
-                                            "pricing_version": actual_quote["pricing_version"],
-                                            "prompt_tokens": prompt_used,
-                                            "candidate_tokens": candidate_used,
-                                            "thinking_tokens": thinking_used,
-                                            "provider_cost_usd": str(actual_quote["provider_cost_usd"]),
-                                            "provider_cost_inr": str(actual_quote["provider_cost_inr"]),
-                                            "gross_margin": str(actual_quote["gross_margin"]),
-                                        }
-                                    if actual_ai_credits > ai_reserved_credits:
-                                        raise RuntimeError("Actual AI usage exceeded reserved Credits; safe settlement needs Admin review.")
-
-                                    html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
-                                    save_result = call_ai_credit_billing(
-                                        "save_generate", ai_request_id, user_id=current_user_id,
-                                        app_name=app_name.strip(),
-                                        app_idea=idea.strip(),
-                                        html_content=html,
-                                        appora_app_id=str(appora_app_id),
-                                        actual_credits=actual_ai_credits,
-                                        usage_metadata=usage_details,
-                                    )
-                                    saved_app_id = save_result.get("app_id")
-                                    if not saved_app_id:
-                                        raise RuntimeError("Atomic save confirmation mein App ID nahi mili; Admin review zaroori hai.")
-
-                                    # The database transaction has saved the app and settled Credits.
-                                    # Never release this reservation after this point.
-                                    ai_app_saved = True
-                                    ai_reservation_active = False
-                                    _mark_generation_request_saved(current_user_id, request_fingerprint)
-
-                                    saved_app = (
-                                        supabase.table("user_apps")
-                                        .select("*")
-                                        .eq("id", saved_app_id)
-                                        .eq("user_id", current_user_id)
-                                        .single()
-                                        .execute()
-                                    )
-                                    if not saved_app.data:
-                                        raise RuntimeError("App aur Credits atomic transaction mein confirm hain, lekin app details reload nahi hui. My Apps refresh karein.")
-
-                                    saved_row = saved_app.data
-                                    st.session_state.generated_html = saved_row["html_content"]
-                                    st.session_state.generated_app_name = saved_row["app_name"]
-                                    st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
-                                    st.session_state.selected_app_id = saved_row["id"]
-                                    st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
-
-                                    refreshed_apps = (
-                                        supabase.table("user_apps")
-                                        .select("*")
-                                        .eq("user_id", current_user_id)
-                                        .order("updated_at", desc=True)
-                                        .execute()
-                                    )
-                                    st.session_state.my_apps = refreshed_apps.data or []
-                                    st.success("🎉 App database mein save ho gayi! My Apps mein mil jayegi.")
-                                    st.rerun()
-                    except Exception as e:
-                        st.error(f"App generate karne mein error: {e}")
-                    finally:
-                        if ai_reservation_active and not ai_app_saved:
-                            try:
-                                call_ai_credit_billing(
-                                    "release", ai_request_id, user_id=current_user_id, reason="generation_failed"
-                                )
-                                ai_reservation_active = False
-                            except Exception as release_error:
-                                st.error("AI request fail hui, lekin reserved Credits release confirm nahi hui. Admin review zaroori hai; request dobara na bhejein.")
-                                print(f"APPORA AI release pending: {type(release_error).__name__}")
-                        generation_lock.release()
-
     # EDIT GENERATED APP
     if st.session_state.generated_html:
         st.divider()
