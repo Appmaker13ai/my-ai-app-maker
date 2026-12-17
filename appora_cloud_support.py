@@ -524,10 +524,3 @@ def inject_appora_cloud_support(html, appora_app_id, app_name="Your App", supaba
         count=1,
         flags=re.IGNORECASE
     )
-
-
-# -------------------------------
-# PER-USER GENERATION LOCK
-# -------------------------------
-
-@st.cache_resource
