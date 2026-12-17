@@ -273,9 +273,13 @@ def call_ai_credit_billing(action, request_id, user_id, **payload):
         result = response.json() if response is not None else {}
     except Exception:
         result = {}
-    if response is None or not response.ok or not result.get("ok"):
+    if response is None or not response.ok:
         status = response.status_code if response is not None else "network"
         raise RuntimeError(result.get("error") or result.get("message") or f"AI billing error ({status})")
+    if not isinstance(result, dict) or result.get("error"):
+        raise RuntimeError((result.get("error") if isinstance(result, dict) else None) or "AI billing returned an invalid response.")
+    # The Edge Function returns the RPC JSON directly: reserve uses status='reserved'
+    # and release/save operations may use different success fields, not always {ok:true}.
     return result
 
 
