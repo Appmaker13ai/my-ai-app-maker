@@ -334,6 +334,29 @@ def get_ai_generation_job_status():
     return result.get("job")
 
 
+def queue_ai_edit_job(payload):
+    """Queue a durable Staging Edit job; Gemini runs outside the Streamlit session."""
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/stage-ai-edit",
+        headers={
+            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+            "Authorization": f"Bearer {st.session_state.access_token}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=45,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if response.status_code == 402:
+        raise RuntimeError("AI Edit ke liye paryapt Credits nahi hain.")
+    if not response.ok or not result.get("ok"):
+        raise RuntimeError(result.get("error") or "AI Edit job queue nahi ho saki.")
+    return result
+
+
 def is_transient_gemini_error(error):
     """Provider/network failures do not count against the customer's app."""
     code = getattr(error, "code", None) or getattr(error, "status_code", None)
@@ -2557,42 +2580,30 @@ Task:
 - Keep all CSS and JavaScript inside this single HTML file.
 - Return one complete updated HTML document only, from <!DOCTYPE html> through </html>. Do not return a patch, JSON, Markdown fence, explanation, or partial HTML.
 """
-                        # Allow larger existing apps to return complete HTML; the reservation
-                        # below is calculated from this same cap before Gemini is called.
+                        # Credit-based edits are durable jobs; reserve and enqueue atomically
+                        # in Supabase before the background worker can call Gemini.
                         edit_max_output_tokens = 32768
                         if is_credit_edit:
                             edit_stage = "token_estimation"
-                            prompt_count = client.models.count_tokens(
-                                model="gemini-3.8-flash", contents=edit_prompt
-                            )
+                            prompt_count = client.models.count_tokens(model="gemini-3.8-flash", contents=edit_prompt)
                             prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
                             if prompt_tokens_estimate <= 0:
-                                raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
-                            # Full HTML regeneration needs a larger bounded output budget.
-                            # Reserve 2x the estimate; settle actual usage after successful save.
-                            edit_stage = "credit_reservation"
-                            billing_summary = get_billing_summary(st.session_state.access_token)
-                            available_edit_credits = int(billing_summary.get("balance") or 0)
-                            edit_estimate_quote = price_usage(
-                                prompt_tokens_estimate, 0, edit_max_output_tokens
-                            )
-                            edit_estimated_credits = int(edit_estimate_quote["credits_to_charge"])
-                            edit_reserved_credits = edit_estimated_credits * 2
-                            if available_edit_credits < edit_reserved_credits:
-                                raise RuntimeError(
-                                    f"Is Edit ke liye lagbhag {edit_estimated_credits} Credits ka anumaan hai; "
-                                    f"safety ke liye {edit_reserved_credits} Credits reserve hone chahiye. "
-                                    f"Aapke paas {available_edit_credits} Credits hain. Insufficient Credits."
-                                )
-                            # Mark the reservation as potentially active before the network call.
-                            # The final release is safe even if the reserve request never reached Supabase.
-                            edit_reservation_active = True
-                            reserve_result = call_ai_credit_billing(
-                                "reserve", edit_request_id, user_id=current_user_id,
-                                amount=edit_reserved_credits, operation_type="edit"
-                            )
-                            if reserve_result.get("status") != "reserved":
-                                raise RuntimeError("AI Edit Credits reservation confirm nahi hui; balance badal gaya ho sakta hai. Dobara try karein.")
+                                raise RuntimeError("Prompt token estimate nahi mila; request safely roki gayi.")
+                            estimate = int(price_usage(prompt_tokens_estimate, 0, edit_max_output_tokens)["credits_to_charge"])
+                            reserved = estimate * 2
+                            edit_stage = "queue_background_job"
+                            queued = queue_ai_edit_job({
+                                "request_id": edit_request_id,
+                                "app_id": str(selected_edit_app_id),
+                                "appora_app_id": str(st.session_state.selected_appora_app_id),
+                                "app_name": st.session_state.generated_app_name,
+                                "prompt": edit_prompt,
+                                "reserved_credits": reserved,
+                            })
+                            st.session_state["appora_edit_job_id"] = queued.get("job_id")
+                            st.session_state["appora_edit_job_status"] = queued.get("status", "queued")
+                            st.info("Aapka Edit background mein queue ho gaya hai. Page refresh hone par bhi backend ise complete karega.")
+                            st.rerun()
 
                         response = None
                         edit_stage = "gemini_generation"
