@@ -306,6 +306,57 @@ def is_transient_gemini_error(error):
         ))
     )
 
+
+def apply_html_edit_patch(original_html, response_text):
+    """Apply validated, exact-anchor JSON patch operations to existing HTML."""
+    raw = str(response_text or "").strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    if not raw or len(raw) > 60000:
+        raise RuntimeError("AI patch response khali ya bahut bada hai; purana app surakshit hai.")
+    try:
+        patch = json.loads(raw)
+    except Exception as exc:
+        raise RuntimeError("AI ne valid JSON edit patch nahi diya; purana app surakshit hai.") from exc
+    if not isinstance(patch, dict) or not isinstance(patch.get("operations"), list):
+        raise RuntimeError("AI edit patch ka format sahi nahi hai; purana app surakshit hai.")
+    operations = patch["operations"]
+    if not operations or len(operations) > 30:
+        raise RuntimeError("AI edit patch mein operations ki sankhya valid nahi hai; purana app surakshit hai.")
+    updated_html = str(original_html or "")
+    for index, operation in enumerate(operations, start=1):
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Edit patch operation {index} invalid hai; purana app surakshit hai.")
+        action = operation.get("action")
+        anchor = operation.get("anchor")
+        replacement = operation.get("content")
+        if action not in ("replace", "insert_before", "insert_after"):
+            raise RuntimeError(f"Edit patch operation {index} ka action supported nahi hai.")
+        if not isinstance(anchor, str) or not anchor.strip() or len(anchor) > 8000:
+            raise RuntimeError(f"Edit patch operation {index} ka anchor invalid hai.")
+        if not isinstance(replacement, str) or not replacement.strip() or len(replacement) > 40000:
+            raise RuntimeError(f"Edit patch operation {index} ka content invalid hai.")
+        matches = updated_html.count(anchor)
+        if matches != 1:
+            raise RuntimeError(f"Edit patch operation {index} ka exact target ek baar nahi mila (matches: {matches}); purana app surakshit hai.")
+        if action == "replace":
+            updated_html = updated_html.replace(anchor, replacement, 1)
+        elif action == "insert_before":
+            updated_html = updated_html.replace(anchor, replacement + anchor, 1)
+        else:
+            updated_html = updated_html.replace(anchor, anchor + replacement, 1)
+    if not re.search(r"<!DOCTYPE\\s+html\\b", updated_html, re.IGNORECASE):
+        raise RuntimeError("Patch ke baad HTML document validation fail hui; purana app surakshit hai.")
+    if not re.search(r"<body\\b", updated_html, re.IGNORECASE) or not re.search(r"</body\\s*>", updated_html, re.IGNORECASE):
+        raise RuntimeError("Patch ke baad HTML body adhuri hai; purana app surakshit hai.")
+    if not re.search(r"</html\\s*>\\s*$", updated_html, re.IGNORECASE):
+        raise RuntimeError("Patch ke baad closing HTML tag missing hai; purana app surakshit hai.")
+    for marker in ("window.APPORA.auth", "window.APPORA.data"):
+        before_count = str(original_html or "").count(marker)
+        if before_count and updated_html.count(marker) < before_count:
+            raise RuntimeError("Existing APPORA login/data integration ko remove karne wala patch roka gaya.")
+    return updated_html
+
 def get_billing_summary(access_token):
     """Read the signed-in customer's own billing summary from the server."""
     response = requests.post(
@@ -2330,36 +2381,43 @@ else:
                     api_key = st.secrets["GEMINI_API_KEY"]
                     with st.spinner("APPORA AI aapke changes kar raha hai..."):
                         client = genai.Client(api_key=api_key)
+                        current_edit_html = st.session_state.generated_html
                         edit_prompt = f"""
-You are editing an existing web application.
-App name: {st.session_state.generated_app_name}
-Original requirements: {st.session_state.generated_app_idea}
-Requested changes:
+You are making precise, minimal changes to an existing HTML app. Do NOT return the full HTML. Return compact JSON patch operations only.
+
+APP NAME: {st.session_state.generated_app_name}
+ORIGINAL REQUIREMENTS: {st.session_state.generated_app_idea}
+CUSTOMER REQUEST:
 {edit_request}
 
-Current complete HTML:
-{st.session_state.generated_html}
+CURRENT COMPLETE HTML (source of truth):
+{current_edit_html}
 
-Editing rules:
-- Make only the smallest targeted changes needed for the customer's request.
-- Preserve all unrelated screens, features, data structures, styles, and working integrations.
-- Do not redesign, simplify, remove, or rewrite unaffected parts of the app.
-- Avoid duplicating existing functions, event handlers, CSS rules, or HTML elements.
-- Check that the requested change works and that existing functionality remains intact.
+APPORA CLOUD APP ID: {st.session_state.selected_appora_app_id}
 
-APPORA cloud app ID: {st.session_state.selected_appora_app_id}
-The generated app uses window.APPORA.auth and the local-first window.APPORA.data API. Preserve all existing APPORA integrations and data operations. APPORA.data saves durably to account-scoped IndexedDB first and queues cloud synchronization when online. Never access IndexedDB directly. If the app does not yet have APPORA login and data integration, add them now using the same API:
-- auth.signUp(email, password), auth.signIn(email, password), auth.signOut(), auth.getUser(), auth.onChange(callback)
-- data.list(), data.save(recordKey, recordObject), data.remove(recordKey)
-- status() reports online/offline state and pending sync count; sync() retries queued cloud changes.
-Do not use localStorage for business records or credentials.
+Rules:
+- Make only the smallest changes required; do not recreate or redesign the app.
+- Preserve all unrelated screens, styles, features, calculations, data, and handlers.
+- Preserve existing APPORA authentication and local-first data integration exactly. Never edit/remove/rename/duplicate window.APPORA.auth, window.APPORA.data, their scripts or calls.
+- Never access IndexedDB directly. Never use localStorage for business records or credentials.
+- Do not change database structures, record formats, or existing saved data.
+- Every anchor must be copied verbatim from current HTML and occur exactly once.
+- Use small, targeted patches. Do not replace the whole document, body, head, or a large script.
+- If a safe unique patch cannot be made, return {{"operations":[]}}.
 
-Return the FULL updated HTML document only, from <!DOCTYPE html> through </html>.
-Keep existing working features unless the user explicitly asks to change them.
-Keep all CSS and JavaScript inside this single HTML file.
-Ensure every visible button and form works.
+Return valid JSON only, with this schema:
+{{
+  "operations": [
+    {{
+      "action": "replace",
+      "anchor": "exact existing snippet occurring once",
+      "content": "replacement snippet"
+    }}
+  ]
+}}
+Allowed actions: replace, insert_before, insert_after. No Markdown fences, no explanation, no full HTML.
 """
-                        edit_max_output_tokens = 16384
+                        edit_max_output_tokens = 8192
                         if is_credit_edit:
                             prompt_count = client.models.count_tokens(
                                 model="gemini-3.8-flash", contents=edit_prompt
@@ -2431,17 +2489,7 @@ Ensure every visible button and form works.
                             st.session_state.selected_appora_app_id
                         )
                         result = (response.text or "").strip()
-                        result = re.sub(r"^\s*```(?:html)?\s*", "", result, flags=re.IGNORECASE)
-                        result = re.sub(r"\s*```\s*$", "", result)
-                        match = re.search(
-                            r"<!DOCTYPE\s+html\b.*?</html\s*>",
-                            result,
-                            re.IGNORECASE | re.DOTALL
-                        )
-                        if not match or "<body" not in match.group(0).lower() or "</body>" not in match.group(0).lower():
-                            count_edit_failure = True
-                            raise RuntimeError("AI ne poora updated HTML nahi diya. Purana app surakshit hai.")
-                        updated_html = match.group(0).strip()
+                        updated_html = apply_html_edit_patch(current_edit_html, result)
                         if st.session_state.selected_appora_app_id:
                             updated_html = inject_appora_cloud_support(
                                 updated_html,
