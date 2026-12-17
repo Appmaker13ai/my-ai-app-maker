@@ -10,6 +10,7 @@ import threading
 import hashlib
 import hmac
 import requests
+import time
 from datetime import datetime, timezone
 from collections import Counter
 from ai_pricing import price_usage
@@ -285,6 +286,25 @@ def call_ai_credit_billing(action, request_id, user_id, **payload):
     # Successful RPC operations return {ok:true}; status varies by operation.
     return result
 
+
+
+def is_transient_gemini_error(error):
+    """Provider/network failures do not count against the customer's app."""
+    code = getattr(error, "code", None) or getattr(error, "status_code", None)
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        code = None
+    message = str(error).lower()
+    return (
+        code == 429 or (code is not None and 500 <= code <= 599)
+        or any(term in message for term in (
+            "429", "resource_exhausted", "rate limit", "quota", "503",
+            "502", "500", "504", "deadline exceeded", "timed out",
+            "timeout", "connection reset", "connection error",
+            "temporarily unavailable", "service unavailable"
+        ))
+    )
 
 def get_billing_summary(access_token):
     """Read the signed-in customer's own billing summary from the server."""
@@ -2284,9 +2304,22 @@ else:
                 st.error("Pehle My Apps se apni saved app select karein. Unsaved preview edit nahi ki ja sakti.")
             else:
                 edit_request_id = str(uuid.uuid4()) if is_credit_edit else None
+                edit_guard_request_id = str(uuid.uuid4())
                 edit_reservation_active = False
                 edit_save_completed = False
+                count_edit_failure = False
                 try:
+                    limit_result = call_ai_credit_billing(
+                        "edit_limit_check", edit_guard_request_id,
+                        user_id=current_user_id, app_id=str(selected_edit_app_id)
+                    )
+                    if not limit_result.get("allowed", False):
+                        retry_seconds = int(limit_result.get("retry_after_seconds") or 0)
+                        retry_minutes = max(1, (retry_seconds + 59) // 60)
+                        raise RuntimeError(
+                            f"Is app mein 3 lagatar failed edits ho chuke hain. "
+                            f"Safety ke liye {retry_minutes} minute baad dobara try karein."
+                        )
                     api_key = st.secrets["GEMINI_API_KEY"]
                     with st.spinner("APPORA AI aapke changes kar raha hai..."):
                         client = genai.Client(api_key=api_key)
@@ -2300,6 +2333,13 @@ Requested changes:
 Current complete HTML:
 {st.session_state.generated_html}
 
+Editing rules:
+- Make only the smallest targeted changes needed for the customer's request.
+- Preserve all unrelated screens, features, data structures, styles, and working integrations.
+- Do not redesign, simplify, remove, or rewrite unaffected parts of the app.
+- Avoid duplicating existing functions, event handlers, CSS rules, or HTML elements.
+- Check that the requested change works and that existing functionality remains intact.
+
 APPORA cloud app ID: {st.session_state.selected_appora_app_id}
 The generated app uses window.APPORA.auth and the local-first window.APPORA.data API. Preserve all existing APPORA integrations and data operations. APPORA.data saves durably to account-scoped IndexedDB first and queues cloud synchronization when online. Never access IndexedDB directly. If the app does not yet have APPORA login and data integration, add them now using the same API:
 - auth.signUp(email, password), auth.signIn(email, password), auth.signOut(), auth.getUser(), auth.onChange(callback)
@@ -2312,6 +2352,7 @@ Keep existing working features unless the user explicitly asks to change them.
 Keep all CSS and JavaScript inside this single HTML file.
 Ensure every visible button and form works.
 """
+                        edit_max_output_tokens = 16384
                         if is_credit_edit:
                             prompt_count = client.models.count_tokens(
                                 model="gemini-3.8-flash", contents=edit_prompt
@@ -2319,12 +2360,10 @@ Ensure every visible button and form works.
                             prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
                             if prompt_tokens_estimate <= 0:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
-                            # Estimate a normal edit with an 8,192-token output budget,
-                            # then reserve 2x that estimate to protect APPORA against retries
-                            # and usage variance. Keep the model output cap within the estimate.
+                            # Use a larger output window to reduce incomplete HTML responses.
+                            # Reserve 2x the estimate; settle actual usage after successful save.
                             billing_summary = get_billing_summary(st.session_state.access_token)
                             available_edit_credits = int(billing_summary.get("balance") or 0)
-                            edit_max_output_tokens = 8192
                             edit_estimate_quote = price_usage(
                                 prompt_tokens_estimate, 0, edit_max_output_tokens
                             )
@@ -2346,11 +2385,30 @@ Ensure every visible button and form works.
                             if reserve_result.get("status") != "reserved":
                                 raise RuntimeError("AI Edit Credits reservation confirm nahi hui; balance badal gaya ho sakta hai. Dobara try karein.")
 
-                        response = client.models.generate_content(
-                            model="gemini-3.8-flash",
-                            contents=edit_prompt,
-                            config={"max_output_tokens": edit_max_output_tokens}
-                        )
+                        response = None
+                        for gemini_attempt in range(2):
+                            try:
+                                response = client.models.generate_content(
+                                    model="gemini-3.8-flash",
+                                    contents=edit_prompt,
+                                    config={"max_output_tokens": edit_max_output_tokens}
+                                )
+                                break
+                            except Exception as gemini_error:
+                                if is_transient_gemini_error(gemini_error):
+                                    if gemini_attempt == 0:
+                                        time.sleep(5)
+                                        continue
+                                    st.warning(
+                                        "Gemini API abhi temporary limit ya server problem de raha hai. "
+                                        "Is wajah se is app ki failed-edit ginti nahi badhegi. "
+                                        "Kuch der baad dobara koshish karein."
+                                    )
+                                else:
+                                    count_edit_failure = True
+                                raise
+                        if response is None:
+                            raise RuntimeError("Gemini se response nahi mila; thodi der baad dobara try karein.")
                         record_gemini_usage(
                             response, current_user_id, "edit",
                             st.session_state.selected_appora_app_id
@@ -2364,6 +2422,7 @@ Ensure every visible button and form works.
                             re.IGNORECASE | re.DOTALL
                         )
                         if not match or "<body" not in match.group(0).lower() or "</body>" not in match.group(0).lower():
+                            count_edit_failure = True
                             raise RuntimeError("AI ne poora updated HTML nahi diya. Purana app surakshit hai.")
                         updated_html = match.group(0).strip()
                         if st.session_state.selected_appora_app_id:
@@ -2430,9 +2489,32 @@ Ensure every visible button and form works.
                         )
                         st.session_state.my_apps = refreshed_apps.data or []
                         st.session_state.generated_html = updated_html
+                        try:
+                            call_ai_credit_billing(
+                                "edit_limit_success", edit_guard_request_id,
+                                user_id=current_user_id, app_id=str(selected_edit_app_id)
+                            )
+                        except Exception as reset_error:
+                            print(f"APPORA AI edit failure counter reset pending: {type(reset_error).__name__}")
                         st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
                         st.rerun()
                 except Exception as e:
+                    if count_edit_failure:
+                        try:
+                            failure_result = call_ai_credit_billing(
+                                "edit_limit_fail", edit_guard_request_id,
+                                user_id=current_user_id, app_id=str(selected_edit_app_id)
+                            )
+                            failed_count = int(failure_result.get("consecutive_failures") or 0)
+                            if failure_result.get("blocked"):
+                                st.error(
+                                    f"Is app mein 3 lagatar AI edits fail hue. "
+                                    f"Ab 30 minute ka safety pause laga hai. {e}"
+                                )
+                            else:
+                                st.warning(f"Is app ki lagatar failed edits: {failed_count}/3.")
+                        except Exception as counter_error:
+                            print(f"APPORA AI edit failure counter update pending: {type(counter_error).__name__}")
                     st.error(f"Edit karne mein error: {e}")
                 finally:
                     if edit_reservation_active and not edit_save_completed:
