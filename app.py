@@ -2519,7 +2519,7 @@ Mandatory APPORA login and cloud-data requirements:
                 latest_edit_status = latest_edit_job.get("status")
                 if latest_edit_status in ("queued", "running"):
                     st.info("Aapka AI Edit background mein process ho raha hai. Page refresh karne par bhi kaam jaari rahega.")
-                elif latest_edit_status == "succeeded" and latest_edit_job.get("saved_app_id"):
+                elif latest_edit_status == "succeeded" and latest_edit_job.get("saved_app_id") and latest_edit_job.get("app_id") == st.session_state.get("selected_app_id"):
                     saved_edit = (
                         supabase.table("user_apps").select("*")
                         .eq("id", latest_edit_job["saved_app_id"])
@@ -2530,7 +2530,7 @@ Mandatory APPORA login and cloud-data requirements:
                         st.session_state.my_apps = [saved_edit.data if x.get("id") == saved_edit.data.get("id") else x for x in st.session_state.my_apps]
                         st.session_state["appora_last_loaded_edit_job"] = latest_edit_job.get("id")
                         st.success("AI Edit complete! Updated version isi app mein save ho gaya hai.")
-                elif latest_edit_status == "failed":
+                elif latest_edit_status == "failed" and latest_edit_job.get("app_id") == st.session_state.get("selected_app_id"):
                     st.warning("Pichhla background Edit complete nahi hua. Reserved Credits release status backend mein verify karein.")
         except Exception as edit_status_error:
             print("APPORA_AI_EDIT_STATUS_LOAD_PENDING " + type(edit_status_error).__name__)
