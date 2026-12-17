@@ -61,7 +61,7 @@ def main():
             response = client.models.generate_content(
                 model="gemini-3.8-flash",
                 contents=job["prompt"],
-                config={"max_output_tokens": 32768},
+                config={"max_output_tokens": 65536},
             )
             break
         except Exception as exc:
