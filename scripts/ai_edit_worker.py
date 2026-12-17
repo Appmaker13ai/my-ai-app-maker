@@ -12,7 +12,7 @@ def post(payload,timeout=120):
  r=requests.post(BASE+"/ai-edit-job-runner",headers=H,json=payload,timeout=timeout)
  try:d=r.json()
  except Exception:d={}
- if not r.ok:raise RuntimeError(d.get("error","edit_job_operation_failed"))
+ if not r.ok:raise RuntimeError(str(d.get("error","edit_job_operation_failed"))+":"+str(d.get("diagnostic_code","unknown")))
  return d
 def extract_html(value):
  raw=str(value or "").strip();raw=re.sub(r"^\s*```(?:html)?\s*","",raw,flags=re.I);raw=re.sub(r"\s*```\s*$","",raw)
@@ -52,4 +52,4 @@ if __name__=="__main__":
   code="provider_temporary_failure" if any(x in str(e).lower() for x in ("429","503","502","500","timeout","temporarily unavailable")) else str(e).split(":")[0][:80]
   try:post({"action":"fail","job_id":JOB_ID,"error_code":code})
   except Exception:pass
-  print("APPORA AI Edit failed safely:",type(e).__name__);sys.exit(1)
+  print("APPORA AI Edit failed safely:",type(e).__name__,str(e)[:120]);sys.exit(1)
