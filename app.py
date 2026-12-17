@@ -374,6 +374,80 @@ def get_ai_edit_job_status():
     return result.get("job")
 
 
+@st.fragment(run_every="5s")
+def render_ai_job_progress(current_user_id):
+    """Poll active generation/edit jobs and update the page without a manual refresh."""
+    active = False
+    try:
+        generation_job = get_ai_generation_job_status()
+        st.session_state["appora_generation_job"] = generation_job
+        if generation_job and generation_job.get("status") in ("queued", "running"):
+            active = True
+            st.info("⏳ Aapki app ban rahi hai. Jaise hi complete hogi, yahin automatic notification milegi.")
+        elif generation_job and generation_job.get("status") == "succeeded" and generation_job.get("saved_app_id"):
+            if st.session_state.get("appora_generation_loaded_job_id") != generation_job.get("job_id"):
+                completed_app = (
+                    supabase.table("user_apps").select("*")
+                    .eq("id", generation_job["saved_app_id"])
+                    .eq("user_id", current_user_id).maybe_single().execute()
+                )
+                if completed_app.data:
+                    saved_row = completed_app.data
+                    st.session_state.generated_html = saved_row.get("html_content") or ""
+                    st.session_state.generated_app_name = saved_row.get("app_name") or ""
+                    st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
+                    st.session_state.selected_app_id = saved_row["id"]
+                    st.session_state.selected_appora_app_id = saved_row.get("appora_app_id")
+                    st.session_state["appora_generation_loaded_job_id"] = generation_job.get("job_id")
+                    st.session_state.my_apps = [
+                        saved_row,
+                        *[row for row in st.session_state.my_apps if row.get("id") != saved_row.get("id")],
+                    ]
+                    st.success("✅ Aapki app ban gayi hai aur save ho gayi hai!")
+                    st.rerun()
+                active = True
+        elif generation_job and generation_job.get("status") == "failed":
+            st.error("❌ App generation poori nahi ho saki. Aapke purane apps safe hain; reserved Credits release kiye jayenge.")
+            st.rerun()
+    except Exception as generation_poll_error:
+        active = True
+        print("APPORA generation auto-poll pending " + type(generation_poll_error).__name__)
+
+    try:
+        edit_job = get_ai_edit_job_status()
+        st.session_state["appora_edit_job"] = edit_job
+        if edit_job and edit_job.get("app_id") == st.session_state.get("selected_app_id"):
+            if edit_job.get("status") in ("queued", "running"):
+                active = True
+                st.info("⏳ Aapki app update ho rahi hai. Complete hote hi yahin automatic notification milegi.")
+            elif edit_job.get("status") == "succeeded" and edit_job.get("saved_app_id"):
+                if st.session_state.get("appora_last_loaded_edit_job") != edit_job.get("id"):
+                    saved_edit = (
+                        supabase.table("user_apps").select("*")
+                        .eq("id", edit_job["saved_app_id"])
+                        .eq("user_id", current_user_id).maybe_single().execute()
+                    )
+                    if saved_edit.data:
+                        saved_row = saved_edit.data
+                        st.session_state.generated_html = saved_row.get("html_content") or st.session_state.generated_html
+                        st.session_state.my_apps = [
+                            saved_row if row.get("id") == saved_row.get("id") else row
+                            for row in st.session_state.my_apps
+                        ]
+                        st.session_state["appora_last_loaded_edit_job"] = edit_job.get("id")
+                        st.success("✅ AI Edit complete! Updated app isi page par save ho gayi hai.")
+                        st.rerun()
+            elif edit_job.get("status") == "failed":
+                st.error("❌ AI Edit poori nahi ho saki. Aapki purani app safe hai; reserved Credits release kar diye jayenge.")
+                st.rerun()
+    except Exception as edit_poll_error:
+        active = True
+        print("APPORA edit auto-poll pending " + type(edit_poll_error).__name__)
+
+    if not active:
+        st.rerun()
+
+
 def is_transient_gemini_error(error):
     """Provider/network failures do not count against the customer's app."""
     code = getattr(error, "code", None) or getattr(error, "status_code", None)
@@ -2177,6 +2251,20 @@ else:
         except Exception as generation_status_error:
             print(f"APPORA generation status restore pending: {type(generation_status_error).__name__}")
 
+        # Check the latest Edit job once on the normal page run; active jobs are
+        # then monitored by the fragment below without requiring a browser refresh.
+        try:
+            latest_edit_job = get_ai_edit_job_status()
+            st.session_state["appora_edit_job"] = latest_edit_job
+        except Exception as edit_status_restore_error:
+            latest_edit_job = None
+            print("APPORA edit status restore pending: " + type(edit_status_restore_error).__name__)
+
+        generation_active = bool(generation_job and generation_job.get("status") in ("queued", "running"))
+        edit_active = bool(latest_edit_job and latest_edit_job.get("status") in ("queued", "running"))
+        if generation_active or edit_active:
+            render_ai_job_progress(current_user_id)
+
     except Exception as e:
         st.error(f"User verification / My Apps loading error: {e}")
         st.stop()
@@ -2514,7 +2602,7 @@ Mandatory APPORA login and cloud-data requirements:
         st.divider()
         st.markdown("### ✏️ Edit Your App")
         try:
-            latest_edit_job = get_ai_edit_job_status()
+            latest_edit_job = st.session_state.get("appora_edit_job")
             if latest_edit_job:
                 latest_edit_status = latest_edit_job.get("status")
                 if latest_edit_status in ("queued", "running"):
