@@ -1522,6 +1522,7 @@ if "selected_app_id" not in st.session_state:
 if "selected_appora_app_id" not in st.session_state:
     st.session_state.selected_appora_app_id = None
 
+# Browser persistence is scoped to this APPORA Staging origin and user browser.
 # Streamlit Session State is tied to its WebSocket and is reset by a browser
 # refresh. Keep the Supabase session in this browser's local storage so the
 # authenticated customer can safely restore it after a page reload.
