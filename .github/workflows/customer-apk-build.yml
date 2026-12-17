@@ -1,183 +1,51 @@
-name: Customer Android APK build
-
+name: Customer APK build / APPORA AI generation (Staging)
 on:
   workflow_dispatch:
     inputs:
       job_id:
-        description: Opaque Supabase APK build job ID
+        description: Durable Staging AI generation job ID
         required: true
         type: string
-
 permissions:
   contents: read
   actions: read
-
 concurrency:
-  group: customer-apk-${{ inputs.job_id }}
+  group: ai-generation-staging-${{ inputs.job_id }}
   cancel-in-progress: false
-
 jobs:
-  build:
+  generate:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Checkout customer APK template
+      - name: Checkout Staging worker code
         uses: actions/checkout@v4
         with:
-          ref: main
-
-      - name: Claim build job securely
-        id: claim
+          ref: staging/appora-staging
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned worker dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "google-genai>=1.0,<2" "requests>=2.31,<3"
+      - name: Run durable AI generation job
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python scripts/ai_generation_worker.py
+      - name: Ensure failed jobs release reserved Credits
+        if: failure()
         env:
           JOB_ID: ${{ inputs.job_id }}
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          response="$(curl --fail-with-body --silent --show-error \
-            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/claim-customer-apk-build" \
+          curl --silent --show-error -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/fail-ai-generation" \
             -H "Content-Type: application/json" \
             -H "x-github-token: ${GH_TOKEN}" \
             -H "x-github-run-id: ${RUN_ID}" \
-            --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id}')")"
-          echo "$response" > "$RUNNER_TEMP/customer-apk-job.json"
-          echo "app_name=$(jq -r '.app_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
-          echo "package_name=$(jq -r '.package_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
-          echo "html_url=$(jq -r '.html_url' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
-          echo "icon_url=$(jq -r '.icon_url // empty' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
-          echo "app_idea=$(jq -r '.app_idea // empty' "$RUNNER_TEMP/customer-apk-job.json" | tr '\r\n' '  ')" >> "$GITHUB_OUTPUT"
-
-      - name: Download private customer HTML
-        env:
-          HTML_URL: ${{ steps.claim.outputs.html_url }}
-        run: |
-          set -euo pipefail
-          mkdir -p customer-android/app/src/main/assets
-          curl --fail-with-body --silent --show-error "$HTML_URL" \
-            -o customer-android/app/src/main/assets/index.html
-          test -s customer-android/app/src/main/assets/index.html
-
-      - name: Download optional customer logo
-        env:
-          ICON_URL: ${{ steps.claim.outputs.icon_url }}
-        run: |
-          set -euo pipefail
-          if [ -n "$ICON_URL" ] && [ "$ICON_URL" != "null" ]; then
-            mkdir -p customer-android/app/src/main/assets
-            curl --fail-with-body --silent --show-error "$ICON_URL" -o customer-android/app/src/main/assets/customer-icon
-            test -s customer-android/app/src/main/assets/customer-icon
-          fi
-
-      - name: Generate customer-specific launcher icons
-        env:
-          APP_NAME: ${{ steps.claim.outputs.app_name }}
-          APP_IDEA: ${{ steps.claim.outputs.app_idea }}
-        run: |
-          set -euo pipefail
-          python -m pip install --quiet --break-system-packages pillow
-          python customer-android/generate_launcher_icons.py
-
-      - name: Set app label
-        env:
-          APP_NAME: ${{ steps.claim.outputs.app_name }}
-        run: |
-          python - <<'PY'
-          import os
-          from xml.sax.saxutils import escape
-          name = escape(os.environ["APP_NAME"])
-          with open("customer-android/app/src/main/res/values/strings.xml", "w", encoding="utf-8") as f:
-              f.write(f'<resources><string name="app_name">{name}</string></resources>')
-          PY
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
-      - name: Build customer APK
-        env:
-          APP_PACKAGE: ${{ steps.claim.outputs.package_name }}
-        run: |
-          set -euo pipefail
-          cd customer-android
-          gradle --no-daemon assembleDebug -PAPP_PACKAGE="$APP_PACKAGE"
-
-      - name: Prepare secure direct APK upload
-        id: upload
-        env:
-          JOB_ID: ${{ inputs.job_id }}
-          RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          response="$(curl --fail-with-body --silent --show-error \
-            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/prepare-customer-apk-upload" \
-            -H "Content-Type: application/json" \
-            -H "x-github-token: ${GH_TOKEN}" \
-            -H "x-github-run-id: ${RUN_ID}" \
-            --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id}')")"
-          upload_url="$(echo "$response" | jq -er '.upload_url')"
-          echo "::add-mask::${upload_url}"
-          echo "upload_url=${upload_url}" >> "$GITHUB_OUTPUT"
-
-      - name: Upload APK directly to private customer storage
-        env:
-          UPLOAD_URL: ${{ steps.upload.outputs.upload_url }}
-        run: |
-          set -euo pipefail
-          apk="customer-android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$apk"
-          magic="$(od -An -tx1 -N4 "$apk" | tr -d ' \\n')"
-          test "$magic" = "504b0304"
-          curl --fail-with-body --silent --show-error \
-            -X PUT "$UPLOAD_URL" \
-            -H "Content-Type: application/vnd.android.package-archive" \
-            -H "Cache-Control: 3600" \
-            --data-binary "@$apk"
-
-      - name: Finalize customer APK build
-        env:
-          JOB_ID: ${{ inputs.job_id }}
-          RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          curl --fail-with-body --silent --show-error \
-            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/complete-customer-apk-build" \
-            -H "Content-Type: application/json" \
-            -H "x-github-token: ${GH_TOKEN}" \
-            -H "x-github-run-id: ${RUN_ID}" \
-            --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id}')"
-
-      - name: Mark customer APK build failed
-        if: failure() && steps.claim.outcome == 'success'
-        env:
-          JOB_ID: ${{ inputs.job_id }}
-          RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl --silent --show-error \
-            -X POST "https://emanhokulamwlkxfhkka.supabase.co/functions/v1/fail-customer-apk-build" \
-            -H "Content-Type: application/json" \
-            -H "x-github-token: ${GH_TOKEN}" \
-            -H "x-github-run-id: ${RUN_ID}" \
-            --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id}')" || true
-
-      - name: Upload internal validation artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: customer-apk-${{ inputs.job_id }}
-          path: customer-android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 3
+            --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id,error_code:"worker_failed"})" || true
