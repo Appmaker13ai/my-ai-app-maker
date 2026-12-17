@@ -2296,7 +2296,8 @@ else:
             height=100
         )
         if is_credit_edit:
-            st.caption("AI editing ka charge actual Gemini usage ke hisaab se hoga. Pehle maximum usage ke liye Credits reserve honge; successful save par actual charge settle hoga. Failed edit par reservation release hogi.")
+            st.caption("AI editing ka charge actual Gemini usage ke hisaab se hoga. Pehle maximum usage ke liye 2x estimated Credits reserve honge; successful save par actual charge settle hoga. Failed edit par reservation release hogi.")
+        st.caption("Successful changes par koi limit nahi. Sirf isi app ki 3 lagatar genuine AI edit failures par 30-minute pause lagega; doosri apps par asar nahi padega. Gemini ki temporary API limit par failure count nahi badhega.")
         if st.button("💾 Apply Changes", key="apply_appora_edit"):
             if not edit_request.strip():
                 st.warning("Pehle batayein ki app mein kya change karna hai.")
@@ -2316,6 +2317,12 @@ else:
                     if not limit_result.get("allowed", False):
                         retry_seconds = int(limit_result.get("retry_after_seconds") or 0)
                         retry_minutes = max(1, (retry_seconds + 59) // 60)
+                        if limit_result.get("blocked_reason") == "provider_cooldown":
+                            raise RuntimeError(
+                                f"Gemini API ki temporary problem ke kaaran is app par "
+                                f"{retry_seconds} seconds ka safety cooldown hai. "
+                                f"Isse failed-edit count nahi badha."
+                            )
                         raise RuntimeError(
                             f"Is app mein 3 lagatar failed edits ho chuke hain. "
                             f"Safety ke liye {retry_minutes} minute baad dobara try karein."
@@ -2399,16 +2406,26 @@ Ensure every visible button and form works.
                                     if gemini_attempt == 0:
                                         time.sleep(5)
                                         continue
+                                    try:
+                                        call_ai_credit_billing(
+                                            "edit_limit_provider_cooldown", edit_guard_request_id,
+                                            user_id=current_user_id, app_id=str(selected_edit_app_id)
+                                        )
+                                    except Exception as cooldown_error:
+                                        print(f"APPORA AI provider cooldown update pending: {type(cooldown_error).__name__}")
                                     st.warning(
                                         "Gemini API abhi temporary limit ya server problem de raha hai. "
-                                        "Is wajah se is app ki failed-edit ginti nahi badhegi. "
-                                        "Kuch der baad dobara koshish karein."
+                                        "Is app par 1 minute ka safety cooldown lagaya hai. "
+                                        "Failed-edit count nahi badhega."
                                     )
                                 else:
                                     count_edit_failure = True
                                 raise
                         if response is None:
                             raise RuntimeError("Gemini se response nahi mila; thodi der baad dobara try karein.")
+                        # Any failure after a valid provider response (including save errors)
+                        # counts for this app; a completed save resets the counter below.
+                        count_edit_failure = True
                         record_gemini_usage(
                             response, current_user_id, "edit",
                             st.session_state.selected_appora_app_id
