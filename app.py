@@ -2319,7 +2319,7 @@ Ensure every visible button and form works.
                             prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
                             if prompt_tokens_estimate <= 0:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
-                            edit_reserve_quote = price_usage(prompt_tokens_estimate, 0, 8192)
+                            edit_reserve_quote = price_usage(prompt_tokens_estimate, 0, 65536)
                             edit_reserved_credits = int(edit_reserve_quote["credits_to_charge"])
                             # Mark the reservation as potentially active before the network call.
                             # The final release is safe even if the reserve request never reached Supabase.
@@ -2334,7 +2334,7 @@ Ensure every visible button and form works.
                         response = client.models.generate_content(
                             model="gemini-3.8-flash",
                             contents=edit_prompt,
-                            config={"max_output_tokens": 8192}
+                            config={"max_output_tokens": 65536}
                         )
                         record_gemini_usage(
                             response, current_user_id, "edit",
