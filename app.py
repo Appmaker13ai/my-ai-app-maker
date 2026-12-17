@@ -395,19 +395,19 @@ def apply_html_edit_patch(original_html, response_text):
 def extract_and_validate_full_html(original_html, response_text):
     """Extract a complete regenerated HTML document and protect APPORA integrations."""
     raw = str(response_text or "").strip()
-    raw = re.sub(r"^\\s*```(?:html)?\\s*", "", raw, flags=re.IGNORECASE)
-    raw = re.sub(r"\\s*```\\s*$", "", raw)
-    match = re.search(r"<!DOCTYPE\\s+html\\b.*?</html\\s*>", raw, re.IGNORECASE | re.DOTALL)
+    raw = re.sub(r"^\s*```(?:html)?\s*", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"\s*```\s*$", "", raw)
+    match = re.search(r"<!DOCTYPE\s+html\b.*?</html\s*>", raw, re.IGNORECASE | re.DOTALL)
     if not match:
         raise RuntimeError("AI response did not contain a complete HTML document.")
     updated_html = match.group(0).strip()
     if len(updated_html) < 100:
         raise RuntimeError("Generated HTML is unexpectedly short.")
     for pattern, message in [
-        (r"<head\\b", "Generated HTML is missing its head section."),
-        (r"<body\\b", "Generated HTML is missing its body section."),
-        (r"</body\\s*>", "Generated HTML has an incomplete body section."),
-        (r"</html\\s*>\\s*$", "Generated HTML has an incomplete document ending."),
+        (r"<head\b", "Generated HTML is missing its head section."),
+        (r"<body\b", "Generated HTML is missing its body section."),
+        (r"</body\s*>", "Generated HTML has an incomplete body section."),
+        (r"</html\s*>\s*$", "Generated HTML has an incomplete document ending."),
     ]:
         if not re.search(pattern, updated_html, re.IGNORECASE):
             raise RuntimeError(message)
@@ -2508,8 +2508,7 @@ Task:
                                     model="gemini-3.8-flash",
                                     contents=edit_prompt,
                                     config={
-                                        "max_output_tokens": edit_max_output_tokens,
-                                        "response_mime_type": "application/json"
+                                        "max_output_tokens": edit_max_output_tokens
                                     }
                                 )
                                 break
