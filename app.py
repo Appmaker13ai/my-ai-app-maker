@@ -2513,6 +2513,27 @@ Mandatory APPORA login and cloud-data requirements:
     if st.session_state.generated_html:
         st.divider()
         st.markdown("### ✏️ Edit Your App")
+        try:
+            latest_edit_job = get_ai_edit_job_status()
+            if latest_edit_job:
+                latest_edit_status = latest_edit_job.get("status")
+                if latest_edit_status in ("queued", "running"):
+                    st.info("Aapka AI Edit background mein process ho raha hai. Page refresh karne par bhi kaam jaari rahega.")
+                elif latest_edit_status == "succeeded" and latest_edit_job.get("saved_app_id"):
+                    saved_edit = (
+                        supabase.table("user_apps").select("*")
+                        .eq("id", latest_edit_job["saved_app_id"])
+                        .eq("user_id", current_user_id).maybe_single().execute()
+                    )
+                    if saved_edit.data and st.session_state.get("appora_last_loaded_edit_job") != latest_edit_job.get("id"):
+                        st.session_state.generated_html = saved_edit.data.get("html_content") or st.session_state.generated_html
+                        st.session_state.my_apps = [saved_edit.data if x.get("id") == saved_edit.data.get("id") else x for x in st.session_state.my_apps]
+                        st.session_state["appora_last_loaded_edit_job"] = latest_edit_job.get("id")
+                        st.success("AI Edit complete! Updated version isi app mein save ho gaya hai.")
+                elif latest_edit_status == "failed":
+                    st.warning("Pichhla background Edit complete nahi hua. Reserved Credits release status backend mein verify karein.")
+        except Exception as edit_status_error:
+            print("APPORA_AI_EDIT_STATUS_LOAD_PENDING " + type(edit_status_error).__name__)
         selected_edit_app_id = st.session_state.get("selected_app_id")
         has_legacy_html = bool(selected_edit_app_id and selected_edit_app_id in html_edit_app_ids)
         has_legacy_apk = bool(selected_edit_app_id and selected_edit_app_id in apk_edit_app_ids)
