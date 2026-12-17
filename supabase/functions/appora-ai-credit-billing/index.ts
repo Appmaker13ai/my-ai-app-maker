@@ -66,10 +66,10 @@ Deno.serve(async(req:Request)=>{
     p_actual_credits:amount,p_usage_metadata:body.usage_metadata&&typeof body.usage_metadata==="object"?body.usage_metadata:{}
    });
    if(error)throw error;result=data;
-  }else if(["edit_limit_check","edit_limit_fail","edit_limit_success"].includes(body.action)){
+  }else if(["edit_limit_check","edit_limit_fail","edit_limit_success","edit_limit_provider_cooldown"].includes(body.action)){
    const appId=String(body.app_id||"");
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(appId))return json({error:"Invalid app ID."},400);
-   const rpcName=body.action==="edit_limit_check"?"appora_check_ai_edit_limit":body.action==="edit_limit_fail"?"appora_record_ai_edit_failure":"appora_reset_ai_edit_failures";
+   const rpcName=body.action==="edit_limit_check"?"appora_check_ai_edit_limit":body.action==="edit_limit_fail"?"appora_record_ai_edit_failure":body.action==="edit_limit_provider_cooldown"?"appora_set_ai_edit_provider_cooldown":"appora_reset_ai_edit_failures";
    const {data,error}=await admin.rpc(rpcName,{p_user_id:userData.user.id,p_app_id:appId});
    if(error)throw error;result=data;
   }else return json({error:"Unsupported billing action."},400);
