@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: "22"
       - name: Check Python syntax
-        run: python -m py_compile app.py ai_pricing.py appora_cloud_support.py scripts/ai_generation_worker.py
+        run: python -m py_compile app.py ai_pricing.py appora_cloud_support.py scripts/ai_generation_worker.py scripts/ai_edit_worker.py
       - name: Test Gemini pricing schedule and credit calculation
         run: python -m unittest tests/test_ai_pricing.py
       - name: Check offline runtime JavaScript and API contract
