@@ -2684,7 +2684,14 @@ Task:
                             edit_reservation_active = False
                         except Exception as release_error:
                             st.error("Edit fail hui, lekin reserved Credits release confirm nahi hui. Admin review zaroori hai; request dobara na bhejein.")
-                            print(f"APPORA AI edit release pending: {type(release_error).__name__}")
+                            print("APPORA_AI_EDIT_DIAGNOSTIC " + json.dumps({
+                                "stage": "credit_release",
+                                "category": "credit_release_failure",
+                                "exception_type": type(release_error).__name__,
+                                "failure_counted": bool(count_edit_failure),
+                                "credit_reservation_active": True,
+                                "save_completed": bool(edit_save_completed),
+                            }, separators=(",", ":")))
 
         st.markdown("### 👀 App Preview")
         components.html(
