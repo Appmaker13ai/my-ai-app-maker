@@ -2497,6 +2497,16 @@ Ensure every visible button and form works.
                             )
                             edit_save_completed = True
 
+                        # The edit is already committed to the same app. From this point,
+                        # any dashboard refresh/display issue must never count as an AI edit failure.
+                        count_edit_failure = False
+                        try:
+                            call_ai_credit_billing(
+                                "edit_limit_success", edit_guard_request_id,
+                                user_id=current_user_id, app_id=str(selected_edit_app_id)
+                            )
+                        except Exception as reset_error:
+                            print(f"APPORA AI edit failure counter reset pending: {type(reset_error).__name__}")
                         refreshed_apps = (
                             supabase.table("user_apps")
                             .select("*")
@@ -2506,13 +2516,6 @@ Ensure every visible button and form works.
                         )
                         st.session_state.my_apps = refreshed_apps.data or []
                         st.session_state.generated_html = updated_html
-                        try:
-                            call_ai_credit_billing(
-                                "edit_limit_success", edit_guard_request_id,
-                                user_id=current_user_id, app_id=str(selected_edit_app_id)
-                            )
-                        except Exception as reset_error:
-                            print(f"APPORA AI edit failure counter reset pending: {type(reset_error).__name__}")
                         st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
                         st.rerun()
                 except Exception as e:
