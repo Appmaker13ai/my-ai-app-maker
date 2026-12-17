@@ -19,11 +19,11 @@ Deno.serve(async(req:Request)=>{
   const publishable=keys?JSON.parse(keys).default:(Deno.env.get("SUPABASE_ANON_KEY")??Deno.env.get("SUPABASE_PUBLISHABLE_KEY"));
   if(!url||!service||!publishable)return json({error:"Worker configuration unavailable"},503);
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
-  const {data:job,error:loadError}=await db.from("ai_generation_jobs").select("id,user_id,appora_app_id,app_name,app_idea,prompt,reserved_credits,status,github_run_id").eq("id",b.job_id).maybeSingle();
+  const {data:job,error:loadError}=await db.from("ai_generation_jobs").select("id,user_id,appora_app_id,app_name,app_idea,prompt,reserved_credits,status,github_run_id,attempts").eq("id",b.job_id).maybeSingle();
   if(loadError||!job)return json({error:"Generation job not found"},404);
-  if(job.status==="running"&&job.github_run_id===Number(runId))return json({job_id:job.id,appora_app_id:job.appora_app_id,app_name:job.app_name,app_idea:job.app_idea,prompt:job.prompt,reserved_credits:job.reserved_credits,supabase_url:url,supabase_publishable_key:publishable});
+  if(job.status==="running"&&job.github_run_id===Number(runId))return json({job_id:job.id,appora_app_id:job.appora_app_id,app_name:job.app_name,app_idea:job.app_idea,prompt:job.prompt,reserved_credits:job.reserved_credits,user_id:job.user_id,supabase_url:url,supabase_publishable_key:publishable});
   if(job.status!=="queued")return json({error:"Job already claimed or finished"},409);
-  const {data:claimed,error:claimError}=await db.from("ai_generation_jobs").update({status:"running",github_run_id:Number(runId),attempts:(job as any).attempts?Number((job as any).attempts)+1:1,updated_at:new Date().toISOString()}).eq("id",job.id).eq("status","queued").select("id").maybeSingle();
+  const {data:claimed,error:claimError}=await db.from("ai_generation_jobs").update({status:"running",github_run_id:Number(runId),attempts:Number(job.attempts||0)+1,updated_at:new Date().toISOString()}).eq("id",job.id).eq("status","queued").select("id").maybeSingle();
   if(claimError||!claimed)return json({error:"Job was claimed by another runner"},409);
   return json({job_id:job.id,appora_app_id:job.appora_app_id,app_name:job.app_name,app_idea:job.app_idea,prompt:job.prompt,reserved_credits:job.reserved_credits,supabase_url:url,supabase_publishable_key:publishable});
  }catch(_e){return json({error:"Unable to claim generation job"},500);}
