@@ -2223,6 +2223,7 @@ else:
         st.session_state.my_apps = saved_apps_response.data or []
 
         # Restore the durable generation status after a browser refresh/re-login.
+        generation_job = None
         try:
             generation_job = get_ai_generation_job_status()
             st.session_state["appora_generation_job"] = generation_job
