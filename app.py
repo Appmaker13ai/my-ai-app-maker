@@ -391,6 +391,32 @@ def apply_html_edit_patch(original_html, response_text):
             raise RuntimeError("Existing APPORA login/data integration ko remove karne wala patch roka gaya.")
     return updated_html
 
+
+def extract_and_validate_full_html(original_html, response_text):
+    """Extract a complete regenerated HTML document and protect APPORA integrations."""
+    raw = str(response_text or "").strip()
+    raw = re.sub(r"^\\s*```(?:html)?\\s*", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"\\s*```\\s*$", "", raw)
+    match = re.search(r"<!DOCTYPE\\s+html\\b.*?</html\\s*>", raw, re.IGNORECASE | re.DOTALL)
+    if not match:
+        raise RuntimeError("AI response did not contain a complete HTML document.")
+    updated_html = match.group(0).strip()
+    if len(updated_html) < 100:
+        raise RuntimeError("Generated HTML is unexpectedly short.")
+    for pattern, message in [
+        (r"<head\\b", "Generated HTML is missing its head section."),
+        (r"<body\\b", "Generated HTML is missing its body section."),
+        (r"</body\\s*>", "Generated HTML has an incomplete body section."),
+        (r"</html\\s*>\\s*$", "Generated HTML has an incomplete document ending."),
+    ]:
+        if not re.search(pattern, updated_html, re.IGNORECASE):
+            raise RuntimeError(message)
+    source = str(original_html or "")
+    for marker in ("window.APPORA.auth", "window.APPORA.data"):
+        if marker in source and marker not in updated_html:
+            raise RuntimeError("Generated HTML omitted an existing APPORA integration.")
+    return updated_html
+
 def get_billing_summary(access_token):
     """Read the signed-in customer's own billing summary from the server."""
     response = requests.post(
@@ -2417,41 +2443,32 @@ else:
                         client = genai.Client(api_key=api_key)
                         current_edit_html = st.session_state.generated_html
                         edit_prompt = f"""
-You are making precise, minimal changes to an existing HTML app. Do NOT return the full HTML. Return compact JSON patch operations only.
-
-APP NAME: {st.session_state.generated_app_name}
-ORIGINAL REQUIREMENTS: {st.session_state.generated_app_idea}
-CUSTOMER REQUEST:
+You are updating an existing customer web application. The current app is the source of truth.
+App name: {st.session_state.generated_app_name}
+Original requirements: {st.session_state.generated_app_idea}
+Customer's complete change request:
 {edit_request}
 
-CURRENT COMPLETE HTML (source of truth):
+CURRENT COMPLETE HTML:
 {current_edit_html}
 
 APPORA CLOUD APP ID: {st.session_state.selected_appora_app_id}
 
-Rules:
-- Make only the smallest changes required; do not recreate or redesign the app.
-- Preserve all unrelated screens, styles, features, calculations, data, and handlers.
-- Preserve existing APPORA authentication and local-first data integration exactly. Never edit/remove/rename/duplicate window.APPORA.auth, window.APPORA.data, their scripts or calls.
-- Never access IndexedDB directly. Never use localStorage for business records or credentials.
-- Do not change database structures, record formats, or existing saved data.
-- Every anchor must be copied verbatim from current HTML and occur exactly once.
-- Use small, targeted patches. Do not replace the whole document, body, head, or a large script.
-- If a safe unique patch cannot be made, return {{"operations":[]}}.
-
-Return valid JSON only, with this schema:
-{{
-  "operations": [
-    {{
-      "action": "replace",
-      "anchor": "exact existing snippet occurring once",
-      "content": "replacement snippet"
-    }}
-  ]
-}}
-Allowed actions: replace, insert_before, insert_after. No Markdown fences, no explanation, no full HTML.
+Task:
+- Understand the existing app before changing it.
+- Apply EVERY requested addition and modification in this one update.
+- Add new requested features and modify existing features exactly as requested.
+- Preserve all existing working features, screens, navigation, styling, calculations, validation, and event handlers unless the customer explicitly asks to change them.
+- Do not create an unrelated new app, blank app, or simplified replacement.
+- Preserve the existing app's data model, record keys, field names, and compatibility with already-saved customer data. Do not delete or reset existing data.
+- Preserve APPORA authentication and cloud persistence integrations. Keep all existing window.APPORA.auth and window.APPORA.data calls and behavior. Use auth.signUp(email,password), auth.signIn(email,password), auth.signOut(), auth.getUser(), auth.onChange(callback), and data.list(), data.save(recordKey,recordObject), data.remove(recordKey) where needed.
+- Never use localStorage, sessionStorage, IndexedDB, or in-memory-only arrays as the source of truth for business records. Temporary display caches are allowed only after cloud data is loaded.
+- Do not expose secrets or change APPORA app identity.
+- Make every visible button and form functional; ensure responsive mobile layout and clear loading, empty, and error states.
+- Keep all CSS and JavaScript inside this single HTML file.
+- Return one complete updated HTML document only, from <!DOCTYPE html> through </html>. Do not return a patch, JSON, Markdown fence, explanation, or partial HTML.
 """
-                        edit_max_output_tokens = 8192
+                        edit_max_output_tokens = 16384
                         if is_credit_edit:
                             prompt_count = client.models.count_tokens(
                                 model="gemini-3.8-flash", contents=edit_prompt
@@ -2459,7 +2476,7 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                             prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
                             if prompt_tokens_estimate <= 0:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
-                            # Patch output is much smaller than full HTML; keep a bounded response budget.
+                            # Full HTML regeneration needs a larger bounded output budget.
                             # Reserve 2x the estimate; settle actual usage after successful save.
                             billing_summary = get_billing_summary(st.session_state.access_token)
                             available_edit_credits = int(billing_summary.get("balance") or 0)
@@ -2525,7 +2542,7 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                             st.session_state.selected_appora_app_id
                         )
                         result = (response.text or "").strip()
-                        updated_html = apply_html_edit_patch(current_edit_html, result)
+                        updated_html = extract_and_validate_full_html(current_edit_html, result)
                         if st.session_state.selected_appora_app_id:
                             updated_html = inject_appora_cloud_support(
                                 updated_html,
