@@ -2425,7 +2425,7 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                             prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
                             if prompt_tokens_estimate <= 0:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
-                            # Use a larger output window to reduce incomplete HTML responses.
+                            # Patch output is much smaller than full HTML; keep a bounded response budget.
                             # Reserve 2x the estimate; settle actual usage after successful save.
                             billing_summary = get_billing_summary(st.session_state.access_token)
                             available_edit_credits = int(billing_summary.get("balance") or 0)
