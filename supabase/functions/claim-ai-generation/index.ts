@@ -25,6 +25,6 @@ Deno.serve(async(req:Request)=>{
   if(job.status!=="queued")return json({error:"Job already claimed or finished"},409);
   const {data:claimed,error:claimError}=await db.from("ai_generation_jobs").update({status:"running",github_run_id:Number(runId),attempts:Number(job.attempts||0)+1,updated_at:new Date().toISOString()}).eq("id",job.id).eq("status","queued").select("id").maybeSingle();
   if(claimError||!claimed)return json({error:"Job was claimed by another runner"},409);
-  return json({job_id:job.id,appora_app_id:job.appora_app_id,app_name:job.app_name,app_idea:job.app_idea,prompt:job.prompt,reserved_credits:job.reserved_credits,supabase_url:url,supabase_publishable_key:publishable});
+  return json({job_id:job.id,appora_app_id:job.appora_app_id,app_name:job.app_name,app_idea:job.app_idea,prompt:job.prompt,reserved_credits:job.reserved_credits,user_id:job.user_id,supabase_url:url,supabase_publishable_key:publishable});
  }catch(_e){return json({error:"Unable to claim generation job"},500);}
 });
