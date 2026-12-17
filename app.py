@@ -2451,7 +2451,9 @@ Mandatory APPORA login and cloud-data requirements:
                     if prompt_token_estimate <= 0:
                         raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye request roki gayi.")
                     reserve_quote = price_usage(prompt_token_estimate, 0, 32768)
-                    reserved_credits = int(reserve_quote["credits_to_charge"])
+                    estimated_generation_credits = int(reserve_quote["credits_to_charge"])
+                    # Reserve 2x the estimate for generation safety; unused Credits are released at settlement.
+                    reserved_credits = estimated_generation_credits * 2
                     queued = queue_ai_generation_job({
                         "request_id": ai_request_id,
                         "appora_app_id": appora_app_id,
