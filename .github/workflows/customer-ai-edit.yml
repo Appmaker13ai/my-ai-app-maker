@@ -36,3 +36,16 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPABASE_URL: https://gamffvewzbxexsdqwlda.supabase.co
         run: python scripts/ai_edit_worker.py
+
+      - name: Release reservation if worker is interrupted
+        if: failure()
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --silent --show-error -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/ai-edit-job-runner" \\
+            -H "Content-Type: application/json" \\
+            -H "x-github-token: ${GH_TOKEN}" \\
+            -H "x-github-run-id: ${RUN_ID}" \\
+            --data "$(jq -n --arg id "$JOB_ID" '{action:"fail",job_id:$id,error_code:"worker_failed"}')" || true
