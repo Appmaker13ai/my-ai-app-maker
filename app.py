@@ -67,7 +67,7 @@ with st.expander("Credit top-up packs", expanded=True):
     st.caption(
         "Top-up validity: with an active Monthly or Yearly subscription, "
         "Credits remain valid until that active plan expires. Without an active "
-        "subscription, top-up Credits remain valid for 24 hours only."
+        "subscription, top-up Credits remain valid for at least 7 days from purchase, or until the active subscription expires if that is later."
     )
 
 with st.expander("Monthly subscriptions", expanded=False):
