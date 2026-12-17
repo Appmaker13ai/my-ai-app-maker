@@ -1579,6 +1579,8 @@ if st.session_state.access_token and st.session_state.refresh_token:
                 st.session_state.access_token = _new_access_token
                 st.session_state.refresh_token = _new_refresh_token
                 st.session_state.appora_auth_bridge_action = "save"
+                # Persist rotated refresh tokens before any further user action.
+                st.rerun()
     except Exception:
         st.session_state.access_token = None
         st.session_state.refresh_token = None
