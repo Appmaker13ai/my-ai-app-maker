@@ -3,6 +3,7 @@ from pathlib import Path
 import requests
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from google import genai
+from google.genai import types
 from ai_pricing import price_usage
 from appora_cloud_support import inject_appora_cloud_support
 BASE=os.environ["SUPABASE_URL"].rstrip("/")+"/functions/v1"
@@ -15,16 +16,17 @@ def post(payload,timeout=120):
  if not r.ok:raise RuntimeError(str(d.get("error","edit_job_operation_failed"))+":"+str(d.get("diagnostic_code","unknown")))
  return d
 def extract_html(value):
- raw=str(value or "").strip();raw=re.sub(r"^\s*```(?:html)?\s*","",raw,flags=re.I);raw=re.sub(r"\s*```\s*$","",raw)
- m=re.search(r"<!DOCTYPE\s+html\b.*?</html\s*>",raw,re.I|re.S)
+ raw=str(value or "").strip();raw=re.sub(r"^\\s*```(?:html)?\\s*","",raw,flags=re.I);raw=re.sub(r"\\s*```\\s*$","",raw)
+ m=re.search(r"<!DOCTYPE\\s+html\\b.*?</html\\s*>",raw,re.I|re.S)
  if not m:raise RuntimeError("incomplete_html_response")
  html=m.group(0)
- for p in (r"<head\b",r"<body\b",r"</body\s*>",r"</html\s*>\s*$"):
+ for p in (r"<head\\b",r"<body\\b",r"</body\\s*>",r"</html\\s*>\\s*$"):
   if not re.search(p,html,re.I):raise RuntimeError("invalid_html_document")
  return html
 def main():
  job=post({"action":"claim","job_id":JOB_ID})
- client=genai.Client(api_key=API);response=None
+ # Bound each Gemini attempt so a slow provider cannot consume the full runner lifetime.
+ client=genai.Client(api_key=API,http_options=types.HttpOptions(timeout=480000));response=None
  for attempt in range(2):
   try:
    response=client.models.generate_content(model="gemini-3.8-flash",contents=job["prompt"],config={"max_output_tokens":32768})
