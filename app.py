@@ -2619,7 +2619,7 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                             if failure_result.get("blocked"):
                                 st.error(
                                     f"Is app mein 3 lagatar AI edits fail hue. "
-                                    f"Ab 30 minute ka safety pause laga hai. {e}"
+                                    f"Ab 30 minute ka safety pause laga hai."
                                 )
                             else:
                                 st.warning(f"Is app ki lagatar failed edits: {failed_count}/3.")
