@@ -2319,33 +2319,23 @@ Ensure every visible button and form works.
                             prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
                             if prompt_tokens_estimate <= 0:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
-                            # Adapt the output budget to the customer's current balance so a
-                            # smaller edit can still run without requiring the full 65,536-token reserve.
+                            # Estimate a normal edit with an 8,192-token output budget,
+                            # then reserve 2x that estimate to protect APPORA against retries
+                            # and usage variance. Keep the model output cap within the estimate.
                             billing_summary = get_billing_summary(st.session_state.access_token)
                             available_edit_credits = int(billing_summary.get("balance") or 0)
-                            low, high = 0, 65536
-                            affordable_output_tokens = 0
-                            while low <= high:
-                                midpoint = (low + high) // 2
-                                quote = price_usage(prompt_tokens_estimate, 0, midpoint)
-                                if int(quote["credits_to_charge"]) <= available_edit_credits:
-                                    affordable_output_tokens = midpoint
-                                    low = midpoint + 1
-                                else:
-                                    high = midpoint - 1
-
-                            minimum_edit_tokens = 1024
-                            if affordable_output_tokens < minimum_edit_tokens:
-                                minimum_quote = price_usage(prompt_tokens_estimate, 0, minimum_edit_tokens)
-                                minimum_credits = int(minimum_quote["credits_to_charge"])
+                            edit_max_output_tokens = 8192
+                            edit_estimate_quote = price_usage(
+                                prompt_tokens_estimate, 0, edit_max_output_tokens
+                            )
+                            edit_estimated_credits = int(edit_estimate_quote["credits_to_charge"])
+                            edit_reserved_credits = edit_estimated_credits * 2
+                            if available_edit_credits < edit_reserved_credits:
                                 raise RuntimeError(
-                                    f"Is edit ko shuru karne ke liye kam se kam {minimum_credits} Credits chahiye. "
-                                    f"Aapke paas {available_edit_credits} Credits hain. Chhoti edit ya top-up ke baad dobara koshish karein."
+                                    f"Is Edit ke liye lagbhag {edit_estimated_credits} Credits ka anumaan hai; "
+                                    f"safety ke liye {edit_reserved_credits} Credits reserve hone chahiye. "
+                                    f"Aapke paas {available_edit_credits} Credits hain. Insufficient Credits."
                                 )
-
-                            edit_max_output_tokens = affordable_output_tokens
-                            edit_reserve_quote = price_usage(prompt_tokens_estimate, 0, edit_max_output_tokens)
-                            edit_reserved_credits = int(edit_reserve_quote["credits_to_charge"])
                             # Mark the reservation as potentially active before the network call.
                             # The final release is safe even if the reserve request never reached Supabase.
                             edit_reservation_active = True
