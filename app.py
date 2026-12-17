@@ -45,9 +45,9 @@ st.caption(
 with st.expander("AI Generation and Editing Credits", expanded=False):
     st.markdown(
         "AI app generation aur AI editing dono actual Gemini token usage ke hisaab se "
-        "Credits charge karenge. Pricing policy: **66% gross margin** on verified AI cost. "
-        "Final per-request Credits provider ke verified input, output aur thinking-token "
-        "usage se calculate honge. Failed AI requests par charge nahi lagega."
+        "Credits charge karenge. Final per-request Credits provider ke verified input, "
+        "output aur thinking-token usage se calculate honge. Failed AI requests par "
+        "charge nahi lagega."
     )
 
 with st.expander("App download and APK build", expanded=False):
