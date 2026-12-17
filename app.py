@@ -2470,7 +2470,9 @@ Task:
 - Keep all CSS and JavaScript inside this single HTML file.
 - Return one complete updated HTML document only, from <!DOCTYPE html> through </html>. Do not return a patch, JSON, Markdown fence, explanation, or partial HTML.
 """
-                        edit_max_output_tokens = 16384
+                        # Allow larger existing apps to return complete HTML; the reservation
+                        # below is calculated from this same cap before Gemini is called.
+                        edit_max_output_tokens = 32768
                         if is_credit_edit:
                             edit_stage = "token_estimation"
                             prompt_count = client.models.count_tokens(
