@@ -15,11 +15,11 @@ def post(payload,timeout=120):
  if not r.ok:raise RuntimeError(d.get("error","edit_job_operation_failed"))
  return d
 def extract_html(value):
- raw=str(value or "").strip();raw=re.sub(r"^\\s*```(?:html)?\\s*","",raw,flags=re.I);raw=re.sub(r"\\s*```\\s*$","",raw)
- m=re.search(r"<!DOCTYPE\\s+html\\b.*?</html\\s*>",raw,re.I|re.S)
+ raw=str(value or "").strip();raw=re.sub(r"^\s*```(?:html)?\s*","",raw,flags=re.I);raw=re.sub(r"\s*```\s*$","",raw)
+ m=re.search(r"<!DOCTYPE\s+html\b.*?</html\s*>",raw,re.I|re.S)
  if not m:raise RuntimeError("incomplete_html_response")
  html=m.group(0)
- for p in (r"<head\\b",r"<body\\b",r"</body\\s*>",r"</html\\s*>\\s*$"):
+ for p in (r"<head\b",r"<body\b",r"</body\s*>",r"</html\s*>\s*$"):
   if not re.search(p,html,re.I):raise RuntimeError("invalid_html_document")
  return html
 def main():
