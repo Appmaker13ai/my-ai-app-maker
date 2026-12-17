@@ -69,8 +69,8 @@ Deno.serve(async(req:Request)=>{
   }else if(["edit_limit_check","edit_limit_fail","edit_limit_success"].includes(body.action)){
    const appId=String(body.app_id||"");
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(appId))return json({error:"Invalid app ID."},400);
-   const rpcName=body.action==="edit_limit_check"?"check_ai_edit_limit":body.action==="edit_limit_fail"?"record_ai_edit_failure":"reset_ai_edit_failures";
-   const {data,error}=await admin.schema("appora_private").rpc(rpcName,{p_user_id:userData.user.id,p_app_id:appId});
+   const rpcName=body.action==="edit_limit_check"?"appora_check_ai_edit_limit":body.action==="edit_limit_fail"?"appora_record_ai_edit_failure":"appora_reset_ai_edit_failures";
+   const {data,error}=await admin.rpc(rpcName,{p_user_id:userData.user.id,p_app_id:appId});
    if(error)throw error;result=data;
   }else return json({error:"Unsupported billing action."},400);
   return json(result);
