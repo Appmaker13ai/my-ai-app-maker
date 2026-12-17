@@ -79,7 +79,9 @@ def main():
     )
     usage = getattr(response, "usage_metadata", None)
     if usage is None:
-        actual = int(job["reserved_credits"])
+        # Missing provider usage metadata: charge the original estimate (half of the 2x safety reserve),
+        # rather than charging the customer for the unused safety buffer.
+        actual = max(1, int(job["reserved_credits"]) // 2)
         details = {
             "model_id": "gemini-3.8-flash",
             "pricing_version": "usage-metadata-missing-full-reservation",
