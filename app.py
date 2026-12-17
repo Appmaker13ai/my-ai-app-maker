@@ -1971,6 +1971,26 @@ else:
         current_user_id = current_user.id
         current_user_email = (current_user.email or "").lower()
 
+        # Reconcile old interrupted AI reservations after login. The server only
+        # releases reservations older than 10 minutes that were never saved.
+        recovery_key = str(current_user_id)
+        if st.session_state.get("appora_stale_reservation_recovery_user") != recovery_key:
+            try:
+                recovery_result = call_ai_credit_billing(
+                    "recover_stale_reservations", None, user_id=current_user_id
+                )
+                if recovery_result.get("ok") is True:
+                    st.session_state["appora_stale_reservation_recovery_user"] = recovery_key
+                    recovered_count = int(recovery_result.get("recovered_count") or 0)
+                    if recovered_count > 0:
+                        st.success(
+                            f"{recovered_count} interrupted AI request(s) recovered. "
+                            "Reserved Credits have been returned; saved apps were not changed."
+                        )
+            except Exception as recovery_error:
+                # Keep the recovery retryable on the next app rerun; never block login.
+                print(f"APPORA stale AI reservation recovery pending: {type(recovery_error).__name__}")
+
         is_admin = current_user_email == ADMIN_EMAIL.lower()
 
         # Load this user's saved apps from Supabase on every app rerun.
