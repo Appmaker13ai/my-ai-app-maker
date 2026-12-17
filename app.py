@@ -2347,9 +2347,7 @@ else:
     if current_generation_job:
         generation_status = current_generation_job.get("status")
         if generation_status in ("queued", "running"):
-            st.info(f"'{current_generation_job.get('app_name') or 'Aapka app'}' background mein ban raha hai. Page refresh karne ya login restore karne par bhi kaam nahi rukega.")
-            if st.button("🔄 Check Generation Status", key="appora_check_generation_status"):
-                st.rerun()
+            st.info("Aapka app ban raha hai...")
         elif generation_status == "succeeded":
             st.success("🎉 App successfully generate hokar My Apps mein save ho gayi hai.")
         elif generation_status == "failed":
