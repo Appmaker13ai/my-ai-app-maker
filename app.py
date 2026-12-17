@@ -2108,6 +2108,35 @@ else:
         )
         st.session_state.my_apps = saved_apps_response.data or []
 
+        # Restore the durable generation status after a browser refresh/re-login.
+        try:
+            generation_job = get_ai_generation_job_status()
+            st.session_state["appora_generation_job"] = generation_job
+            if generation_job and generation_job.get("status") == "succeeded" and generation_job.get("saved_app_id"):
+                if st.session_state.get("appora_generation_loaded_job_id") != generation_job.get("job_id"):
+                    completed_app = (
+                        supabase.table("user_apps")
+                        .select("*")
+                        .eq("id", generation_job["saved_app_id"])
+                        .eq("user_id", current_user_id)
+                        .single()
+                        .execute()
+                    )
+                    if completed_app.data:
+                        saved_row = completed_app.data
+                        st.session_state.generated_html = saved_row["html_content"]
+                        st.session_state.generated_app_name = saved_row["app_name"]
+                        st.session_state.generated_app_idea = saved_row.get("app_idea") or ""
+                        st.session_state.selected_app_id = saved_row["id"]
+                        st.session_state.selected_appora_app_id = saved_row["appora_app_id"]
+                        st.session_state["appora_generation_loaded_job_id"] = generation_job["job_id"]
+                        st.session_state.my_apps = [
+                            saved_row,
+                            *[row for row in st.session_state.my_apps if row.get("id") != saved_row["id"]],
+                        ]
+        except Exception as generation_status_error:
+            print(f"APPORA generation status restore pending: {type(generation_status_error).__name__}")
+
     except Exception as e:
         st.error(f"User verification / My Apps loading error: {e}")
         st.stop()
@@ -2313,6 +2342,18 @@ else:
     st.divider()
 
     st.markdown("### 🛠️ Create Your App")
+
+    current_generation_job = st.session_state.get("appora_generation_job")
+    if current_generation_job:
+        generation_status = current_generation_job.get("status")
+        if generation_status in ("queued", "running"):
+            st.info("Aapka app background mein ban raha hai. Page refresh karne ya login restore karne par bhi kaam nahi rukega.")
+            if st.button("🔄 Check Generation Status", key="appora_check_generation_status"):
+                st.rerun()
+        elif generation_status == "succeeded":
+            st.success("🎉 App successfully generate hokar My Apps mein save ho gayi hai.")
+        elif generation_status == "failed":
+            st.warning("Generation complete nahi ho saki. Reserved Credits release kar diye gaye hain; aap dobara try kar sakte hain.")
 
     app_name = st.text_input(
         "Apne App ka naam likhein",
