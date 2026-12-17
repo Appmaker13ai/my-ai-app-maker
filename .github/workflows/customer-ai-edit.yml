@@ -44,8 +44,8 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl --silent --show-error --fail-with-body -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/ai-edit-job-runner" \\
-            -H "Content-Type: application/json" \\
-            -H "x-github-token: ${GH_TOKEN}" \\
-            -H "x-github-run-id: ${RUN_ID}" \\
+          curl --silent --show-error --fail-with-body -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/ai-edit-job-runner" \
+            -H "Content-Type: application/json" \
+            -H "x-github-token: ${GH_TOKEN}" \
+            -H "x-github-run-id: ${RUN_ID}" \
             --data "$(jq -n --arg id "$JOB_ID" '{action:"fail",job_id:$id,error_code:"worker_failed"}')" || true
