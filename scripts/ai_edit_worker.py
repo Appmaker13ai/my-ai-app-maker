@@ -1,10 +1,10 @@
 import os,sys,time,re
 from pathlib import Path
 import requests
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from google import genai
 from ai_pricing import price_usage
 from appora_cloud_support import inject_appora_cloud_support
-ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 BASE=os.environ["SUPABASE_URL"].rstrip("/")+"/functions/v1"
 JOB_ID=os.environ["JOB_ID"];RUN_ID=os.environ["RUN_ID"];GH_TOKEN=os.environ["GH_TOKEN"];API=os.environ["GEMINI_API_KEY"]
 H={"x-github-token":GH_TOKEN,"x-github-run-id":RUN_ID,"Content-Type":"application/json"}
