@@ -2518,7 +2518,13 @@ Mandatory APPORA login and cloud-data requirements:
             if latest_edit_job:
                 latest_edit_status = latest_edit_job.get("status")
                 if latest_edit_status in ("queued", "running"):
-                    st.info("Aapka AI Edit background mein process ho raha hai. Page refresh karne par bhi kaam jaari rahega.")
+                    st.markdown("""
+<div style="display:flex;align-items:center;gap:12px;padding:16px 18px;border-radius:12px;background:#eaf4ff;color:#174b86;font-size:1.05rem;font-weight:600;">
+  <span style="width:22px;height:22px;flex:0 0 22px;border:3px solid #9cc8f5;border-top-color:#1769d2;border-radius:50%;animation:appora-edit-spin .8s linear infinite;"></span>
+  <span>Aapki app update ho rahi hai...<br><small style="font-weight:400;">Page refresh karne par bhi update ka kaam jaari rahega.</small></span>
+</div>
+<style>@keyframes appora-edit-spin{to{transform:rotate(360deg);}}</style>
+""", unsafe_allow_html=True)
                 elif latest_edit_status == "succeeded" and latest_edit_job.get("saved_app_id") and latest_edit_job.get("app_id") == st.session_state.get("selected_app_id"):
                     saved_edit = (
                         supabase.table("user_apps").select("*")
@@ -2640,7 +2646,13 @@ Task:
                             })
                             st.session_state["appora_edit_job_id"] = queued.get("job_id")
                             st.session_state["appora_edit_job_status"] = queued.get("status", "queued")
-                            st.info("Aapka Edit background mein queue ho gaya hai. Page refresh hone par bhi backend ise complete karega.")
+                            st.markdown("""
+<div style="display:flex;align-items:center;gap:12px;padding:16px 18px;border-radius:12px;background:#eaf4ff;color:#174b86;font-size:1.05rem;font-weight:600;">
+  <span style="width:22px;height:22px;flex:0 0 22px;border:3px solid #9cc8f5;border-top-color:#1769d2;border-radius:50%;animation:appora-edit-spin .8s linear infinite;"></span>
+  <span>Aapki app update ho rahi hai...<br><small style="font-weight:400;">Page refresh karne par bhi update ka kaam jaari rahega.</small></span>
+</div>
+<style>@keyframes appora-edit-spin{to{transform:rotate(360deg);}}</style>
+""", unsafe_allow_html=True)
                             st.rerun()
 
                         response = None
