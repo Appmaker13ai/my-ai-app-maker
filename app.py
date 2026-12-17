@@ -345,11 +345,11 @@ def apply_html_edit_patch(original_html, response_text):
             updated_html = updated_html.replace(anchor, replacement + anchor, 1)
         else:
             updated_html = updated_html.replace(anchor, anchor + replacement, 1)
-    if not re.search(r"<!DOCTYPE\\s+html\\b", updated_html, re.IGNORECASE):
+    if not re.search(r"<!DOCTYPE\s+html\b", updated_html, re.IGNORECASE):
         raise RuntimeError("Patch ke baad HTML document validation fail hui; purana app surakshit hai.")
-    if not re.search(r"<body\\b", updated_html, re.IGNORECASE) or not re.search(r"</body\\s*>", updated_html, re.IGNORECASE):
+    if not re.search(r"<body\b", updated_html, re.IGNORECASE) or not re.search(r"</body\s*>", updated_html, re.IGNORECASE):
         raise RuntimeError("Patch ke baad HTML body adhuri hai; purana app surakshit hai.")
-    if not re.search(r"</html\\s*>\\s*$", updated_html, re.IGNORECASE):
+    if not re.search(r"</html\s*>\s*$", updated_html, re.IGNORECASE):
         raise RuntimeError("Patch ke baad closing HTML tag missing hai; purana app surakshit hai.")
     for marker in ("window.APPORA.auth", "window.APPORA.data"):
         before_count = str(original_html or "").count(marker)
