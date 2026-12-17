@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>APPORA Auth Bridge</title>
+</head>
+<body>
+<script>
+(() => {
+  "use strict";
+  const STORAGE_KEY = "appora.auth.session.v1";
+  let lastSent = null;
+  let lastCommandSignature = null;
+
+  function sendValue(value) {
+    const encoded = JSON.stringify(value);
+    if (encoded === lastSent) return;
+    lastSent = encoded;
+    window.parent.postMessage({
+      isStreamlitMessage: true,
+      type: "streamlit:setComponentValue",
+      value
+    }, "*");
+  }
+
+  function handleRender(message) {
+    const args = message.args || {};
+    const action = args.action || "restore";
+
+    if (action === "restore") {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        const session = raw ? JSON.parse(raw) : null;
+        sendValue({ action: "restore", session });
+      } catch (_error) {
+        sendValue({ action: "restore", session: null, error: "Browser session storage is unavailable." });
+      }
+      return;
+    }
+
+    if (action === "save") {
+      const session = args.session || null;
+      const signature = JSON.stringify(session);
+      if (signature !== lastCommandSignature) {
+        lastCommandSignature = signature;
+        try {
+          if (!session || !session.access_token || !session.refresh_token) {
+            throw new Error("Incomplete session.");
+          }
+          window.localStorage.setItem(STORAGE_KEY, signature);
+          sendValue({ action: "saved" });
+        } catch (_error) {
+          sendValue({ action: "error", message: "Could not securely retain this browser session." });
+        }
+      }
+      return;
+    }
+
+    if (action === "clear") {
+      if (lastCommandSignature !== "clear") {
+        lastCommandSignature = "clear";
+        try {
+          window.localStorage.removeItem(STORAGE_KEY);
+          sendValue({ action: "cleared" });
+        } catch (_error) {
+          sendValue({ action: "error", message: "Could not clear this browser session." });
+        }
+      }
+    }
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (message && message.type === "streamlit:render") handleRender(message);
+  });
+
+  window.parent.postMessage({
+    isStreamlitMessage: true,
+    type: "streamlit:componentReady",
+    apiVersion: 1
+  }, "*");
+  window.parent.postMessage({
+    isStreamlitMessage: true,
+    type: "streamlit:setFrameHeight",
+    height: 1
+  }, "*");
+})();
+</script>
+</body>
+</html>
