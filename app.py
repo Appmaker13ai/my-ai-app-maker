@@ -357,6 +357,23 @@ def queue_ai_edit_job(payload):
     return result
 
 
+def get_ai_edit_job_status():
+    response = requests.post(
+        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/stage-ai-edit",
+        headers={"apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+                 "Authorization": f"Bearer {st.session_state.access_token}",
+                 "Content-Type": "application/json"},
+        json={"action": "status"}, timeout=20,
+    )
+    try:
+        result = response.json()
+    except Exception:
+        result = {}
+    if not response.ok or not result.get("ok"):
+        raise RuntimeError(result.get("error") or "Edit status load nahi ho saka.")
+    return result.get("job")
+
+
 def is_transient_gemini_error(error):
     """Provider/network failures do not count against the customer's app."""
     code = getattr(error, "code", None) or getattr(error, "status_code", None)
