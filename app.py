@@ -2360,6 +2360,7 @@ else:
                 edit_reservation_active = False
                 edit_save_completed = False
                 count_edit_failure = False
+                provider_unavailable = False
                 try:
                     limit_result = call_ai_credit_billing(
                         "edit_limit_check", edit_guard_request_id,
@@ -2369,10 +2370,9 @@ else:
                         retry_seconds = int(limit_result.get("retry_after_seconds") or 0)
                         retry_minutes = max(1, (retry_seconds + 59) // 60)
                         if limit_result.get("blocked_reason") == "provider_cooldown":
+                            provider_unavailable = True
                             raise RuntimeError(
-                                f"Gemini API ki temporary problem ke kaaran is app par "
-                                f"{retry_seconds} seconds ka safety cooldown hai. "
-                                f"Isse failed-edit count nahi badha."
+                                "Server temporarily unavailable. Please try again after some time."
                             )
                         raise RuntimeError(
                             f"Is app mein 3 lagatar failed edits ho chuke hain. "
@@ -2471,14 +2471,13 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                                         )
                                     except Exception as cooldown_error:
                                         print(f"APPORA AI provider cooldown update pending: {type(cooldown_error).__name__}")
-                                    st.warning(
-                                        "Gemini API abhi temporary limit ya server problem de raha hai. "
-                                        "Is app par 1 minute ka safety cooldown lagaya hai. "
-                                        "Failed-edit count nahi badhega."
-                                    )
+                                    provider_unavailable = True
+                                    raise RuntimeError(
+                                        "Server temporarily unavailable. Please try again after some time."
+                                    ) from gemini_error
                                 else:
                                     count_edit_failure = True
-                                raise
+                                    raise
                         if response is None:
                             raise RuntimeError("Gemini se response nahi mila; thodi der baad dobara try karein.")
                         # Any failure after a valid provider response (including save errors)
@@ -2583,7 +2582,10 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                                 st.warning(f"Is app ki lagatar failed edits: {failed_count}/3.")
                         except Exception as counter_error:
                             print(f"APPORA AI edit failure counter update pending: {type(counter_error).__name__}")
-                    st.error(f"Edit karne mein error: {e}")
+                    if provider_unavailable:
+                        st.error("Server temporarily unavailable. Please try again after some time.")
+                    else:
+                        st.error("Edit could not be completed. Please try again. Your previous app is safe.")
                 finally:
                     if edit_reservation_active and not edit_save_completed:
                         try:
