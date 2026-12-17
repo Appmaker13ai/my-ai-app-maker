@@ -319,25 +319,41 @@ def apply_html_edit_patch(original_html, response_text):
     # the exact-anchor and HTML safety checks below.
     patch = None
     parse_error = None
+    candidates = []
     try:
-        patch = json.loads(raw)
+        candidates.append(json.loads(raw))
     except Exception as exc:
         parse_error = exc
-        decoder = json.JSONDecoder()
-        for start, char in enumerate(raw):
-            if char != "{":
-                continue
-            try:
-                candidate, _end = decoder.raw_decode(raw[start:])
-                if isinstance(candidate, dict):
-                    patch = candidate
-                    break
-            except Exception:
-                continue
+    # Search every JSON object in the response, not just the first one. Some
+    # model responses include an outer metadata object before the actual patch.
+    decoder = json.JSONDecoder()
+    for start, char in enumerate(raw):
+        if char not in "{[":
+            continue
+        try:
+            candidate, _end = decoder.raw_decode(raw[start:])
+            candidates.append(candidate)
+        except Exception:
+            continue
+    for candidate in candidates:
+        current = candidate
+        # Accept common wrappers while still requiring the exact operations schema.
+        for _depth in range(4):
+            if isinstance(current, dict) and isinstance(current.get("operations"), list):
+                patch = current
+                break
+            if isinstance(current, dict):
+                wrapped = next((current.get(key) for key in
+                    ("patch", "edit_patch", "result", "response", "data")
+                    if isinstance(current.get(key), (dict, list))), None)
+                if wrapped is not None:
+                    current = wrapped
+                    continue
+            break
+        if patch is not None:
+            break
     if patch is None:
-        raise RuntimeError("AI ne valid JSON edit patch nahi diya; purana app surakshit hai.") from parse_error
-    if not isinstance(patch, dict) or not isinstance(patch.get("operations"), list):
-        raise RuntimeError("AI edit patch ka format sahi nahi hai; purana app surakshit hai.")
+        raise RuntimeError("AI response mein operations wali JSON patch nahi mili; purana app surakshit hai.") from parse_error
     operations = patch["operations"]
     if not operations or len(operations) > 30:
         raise RuntimeError("AI edit patch mein operations ki sankhya valid nahi hai; purana app surakshit hai.")
@@ -2474,7 +2490,10 @@ Allowed actions: replace, insert_before, insert_after. No Markdown fences, no ex
                                 response = client.models.generate_content(
                                     model="gemini-3.8-flash",
                                     contents=edit_prompt,
-                                    config={"max_output_tokens": edit_max_output_tokens}
+                                    config={
+                                        "max_output_tokens": edit_max_output_tokens,
+                                        "response_mime_type": "application/json"
+                                    }
                                 )
                                 break
                             except Exception as gemini_error:
