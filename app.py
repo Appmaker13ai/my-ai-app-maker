@@ -229,10 +229,10 @@ def create_razorpay_test_order(product_code, access_token, app_id=None):
 
 
 
-def call_ai_credit_billing(action, request_id, **payload):
+def call_ai_credit_billing(action, request_id, user_id, **payload):
     """Sign an authenticated internal request to the Staging AI billing function."""
     secret = str(st.secrets["APPORA_INTERNAL_BILLING_SECRET"])
-    user_id = str(st.session_state.user.id)
+    user_id = str(user_id)
     body = {"action": action, "user_id": user_id, "request_id": request_id, **payload}
     raw_body = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
     timestamp = str(int(datetime.now(timezone.utc).timestamp()))
@@ -2126,7 +2126,7 @@ else:
                             # The final release is safe even if the reserve request never reached Supabase.
                             ai_reservation_active = True
                             reserve_result = call_ai_credit_billing(
-                                "reserve", ai_request_id,
+                                "reserve", ai_request_id, user_id=current_user_id,
                                 amount=ai_reserved_credits, operation_type="generate"
                             )
                             if reserve_result.get("status") != "reserved":
@@ -2184,7 +2184,7 @@ else:
 
                                     html = inject_appora_cloud_support(html, appora_app_id, app_name.strip())
                                     save_result = call_ai_credit_billing(
-                                        "save_generate", ai_request_id,
+                                        "save_generate", ai_request_id, user_id=current_user_id,
                                         app_name=app_name.strip(),
                                         app_idea=idea.strip(),
                                         html_content=html,
@@ -2236,7 +2236,7 @@ else:
                         if ai_reservation_active and not ai_app_saved:
                             try:
                                 call_ai_credit_billing(
-                                    "release", ai_request_id, reason="generation_failed"
+                                    "release", ai_request_id, user_id=current_user_id, reason="generation_failed"
                                 )
                                 ai_reservation_active = False
                             except Exception as release_error:
@@ -2318,7 +2318,7 @@ Ensure every visible button and form works.
                             # The final release is safe even if the reserve request never reached Supabase.
                             edit_reservation_active = True
                             reserve_result = call_ai_credit_billing(
-                                "reserve", edit_request_id,
+                                "reserve", edit_request_id, user_id=current_user_id,
                                 amount=edit_reserved_credits, operation_type="edit"
                             )
                             if reserve_result.get("status") != "reserved":
@@ -2379,7 +2379,7 @@ Ensure every visible button and form works.
                             if actual_edit_credits > edit_reserved_credits:
                                 raise RuntimeError("Actual AI usage exceeded reserved Credits; save/charge roka gaya hai aur Admin review zaroori hai.")
                             save_result = call_ai_credit_billing(
-                                "save_edit", edit_request_id,
+                                "save_edit", edit_request_id, user_id=current_user_id,
                                 app_id=str(selected_edit_app_id),
                                 html_content=updated_html,
                                 actual_credits=actual_edit_credits,
@@ -2416,7 +2416,7 @@ Ensure every visible button and form works.
                     if edit_reservation_active and not edit_save_completed:
                         try:
                             call_ai_credit_billing(
-                                "release", edit_request_id, reason="edit_failed"
+                                "release", edit_request_id, user_id=current_user_id, reason="edit_failed"
                             )
                             edit_reservation_active = False
                         except Exception as release_error:
