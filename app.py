@@ -2347,7 +2347,41 @@ else:
     if current_generation_job:
         generation_status = current_generation_job.get("status")
         if generation_status in ("queued", "running"):
-            st.info("Aapka app ban raha hai...")
+            st.markdown("""
+            <style>
+            @keyframes appora-spin { to { transform: rotate(360deg); } }
+            @keyframes appora-glow {
+                0%, 100% { opacity: .72; filter: hue-rotate(0deg); }
+                50% { opacity: 1; filter: hue-rotate(35deg); }
+            }
+            .appora-generation-status {
+                display:flex; align-items:center; gap:12px;
+                padding:14px 16px; border:1px solid #60a5fa;
+                border-radius:12px; background:rgba(37,99,235,.09);
+                font-weight:700; font-size:16px;
+            }
+            .appora-generation-spinner {
+                width:22px; height:22px; flex:0 0 22px;
+                border:3px solid rgba(59,130,246,.22);
+                border-top-color:#2563eb; border-right-color:#a855f7;
+                border-radius:50%; animation:appora-spin .85s linear infinite;
+            }
+            .appora-generation-text {
+                background:linear-gradient(90deg,#2563eb,#9333ea,#0891b2,#2563eb);
+                background-size:250% auto; color:#2563eb;
+                -webkit-background-clip:text; background-clip:text;
+                -webkit-text-fill-color:transparent;
+                animation:appora-glow 2s ease-in-out infinite;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .appora-generation-spinner,.appora-generation-text { animation:none; }
+            }
+            </style>
+            <div class="appora-generation-status" role="status" aria-live="polite">
+                <span class="appora-generation-spinner" aria-hidden="true"></span>
+                <span class="appora-generation-text">Aapka app ban raha hai...</span>
+            </div>
+            """, unsafe_allow_html=True)
         elif generation_status == "succeeded":
             st.success("🎉 App successfully generate hokar My Apps mein save ho gayi hai.")
         elif generation_status == "failed":
