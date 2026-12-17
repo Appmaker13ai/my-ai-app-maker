@@ -12,6 +12,7 @@ import hmac
 import requests
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from collections import Counter
 from ai_pricing import price_usage
 
@@ -1494,7 +1495,7 @@ def _mark_generation_request_saved(user_id, request_fingerprint):
 
 
 # -------------------------------
-# SESSION STATE
+# SESSION STATE + BROWSER AUTH BRIDGE
 # -------------------------------
 
 if "access_token" not in st.session_state:
@@ -1521,16 +1522,69 @@ if "selected_app_id" not in st.session_state:
 if "selected_appora_app_id" not in st.session_state:
     st.session_state.selected_appora_app_id = None
 
-# Restore login session
+# Streamlit Session State is tied to its WebSocket and is reset by a browser
+# refresh. Keep the Supabase session in this browser's local storage so the
+# authenticated customer can safely restore it after a page reload.
+_appora_auth_bridge = components.declare_component(
+    "appora_auth_bridge",
+    path=str(Path(__file__).parent / "auth_bridge"),
+)
+_auth_bridge_action = st.session_state.get("appora_auth_bridge_action", "restore")
+_auth_bridge_payload = None
+if _auth_bridge_action == "save" and st.session_state.access_token and st.session_state.refresh_token:
+    _auth_bridge_payload = {
+        "access_token": st.session_state.access_token,
+        "refresh_token": st.session_state.refresh_token,
+    }
+
+_auth_bridge_value = _appora_auth_bridge(
+    action=_auth_bridge_action,
+    session=_auth_bridge_payload,
+    key="appora_auth_bridge",
+)
+
+if _auth_bridge_action == "restore" and not st.session_state.access_token:
+    if isinstance(_auth_bridge_value, dict) and _auth_bridge_value.get("action") == "restore":
+        _stored_session = _auth_bridge_value.get("session") or {}
+        if _stored_session.get("access_token") and _stored_session.get("refresh_token"):
+            st.session_state.access_token = _stored_session["access_token"]
+            st.session_state.refresh_token = _stored_session["refresh_token"]
+
+elif _auth_bridge_action == "save":
+    if isinstance(_auth_bridge_value, dict) and _auth_bridge_value.get("action") == "saved":
+        st.session_state.appora_auth_bridge_action = "restore"
+    elif isinstance(_auth_bridge_value, dict) and _auth_bridge_value.get("action") == "error":
+        st.warning("Login is active, but this browser could not save the session. Please keep this tab open and sign in again if it reloads.")
+
+elif _auth_bridge_action == "clear":
+    if isinstance(_auth_bridge_value, dict) and _auth_bridge_value.get("action") == "cleared":
+        st.session_state.appora_auth_bridge_action = "restore"
+
+# Rehydrate and validate every restored/current session with Supabase.
+# set_session automatically refreshes an expired access token using the
+# one-time refresh token. The refreshed pair is persisted back to this browser.
 if st.session_state.access_token and st.session_state.refresh_token:
     try:
-        supabase.auth.set_session(
+        _session_response = supabase.auth.set_session(
             st.session_state.access_token,
-            st.session_state.refresh_token
+            st.session_state.refresh_token,
         )
+        if _session_response.session:
+            _new_access_token = _session_response.session.access_token
+            _new_refresh_token = _session_response.session.refresh_token
+            if (
+                _new_access_token != st.session_state.access_token
+                or _new_refresh_token != st.session_state.refresh_token
+            ):
+                st.session_state.access_token = _new_access_token
+                st.session_state.refresh_token = _new_refresh_token
+                st.session_state.appora_auth_bridge_action = "save"
     except Exception:
         st.session_state.access_token = None
         st.session_state.refresh_token = None
+        st.session_state.appora_auth_bridge_action = "clear"
+        st.session_state.my_apps = []
+        st.rerun()
 
 # -------------------------------
 # PROFESSIONAL APPORA DESIGN
@@ -1771,6 +1825,7 @@ if not st.session_state.access_token:
                             response.session.refresh_token
                         )
 
+                        st.session_state.appora_auth_bridge_action = "save"
                         st.success("Login successful!")
                         st.rerun()
 
@@ -1858,6 +1913,7 @@ if not st.session_state.access_token:
 
                             st.session_state.access_token = reset_response.session.access_token
                             st.session_state.refresh_token = reset_response.session.refresh_token
+                            st.session_state.appora_auth_bridge_action = "save"
                             st.session_state.pop("password_reset_email", None)
                             st.success("Password successfully reset ho gaya. Aap login ho gaye hain.")
                             st.rerun()
@@ -1937,6 +1993,7 @@ if not st.session_state.access_token:
                             response.session.refresh_token
                         )
 
+                        st.session_state.appora_auth_bridge_action = "save"
                         st.success("Account successfully ban gaya!")
                         st.rerun()
 
@@ -2027,6 +2084,7 @@ else:
 
         st.session_state.access_token = None
         st.session_state.refresh_token = None
+        st.session_state.appora_auth_bridge_action = "clear"
         st.session_state.my_apps = []
         st.session_state.generated_html = ""
         st.session_state.generated_app_name = ""
