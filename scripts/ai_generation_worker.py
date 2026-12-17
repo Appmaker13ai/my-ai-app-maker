@@ -3,7 +3,10 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
 import requests
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from google import genai
 from ai_pricing import price_usage
 from appora_cloud_support import inject_appora_cloud_support
