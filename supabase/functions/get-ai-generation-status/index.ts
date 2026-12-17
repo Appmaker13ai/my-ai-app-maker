@@ -16,6 +16,10 @@ Deno.serve(async(req:Request)=>{
   const {data:job,error}=await admin.from("ai_generation_jobs").select("id,status,app_name,saved_app_id,error_code,created_at,updated_at,github_run_id").eq("user_id",user.user.id).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if(error)throw error;
   if(!job)return json({ok:true,job:null});
+  if(job.status==="queued" && Date.now()-new Date(job.created_at).getTime()>10*60*1000){
+    await admin.rpc("appora_fail_ai_generation_job",{p_job_id:job.id,p_github_run_id:null,p_error_code:"worker_never_started"});
+    job.status="failed";job.error_code="worker_never_started";
+  }
   if(job.status==="running"&&job.github_run_id){
     const gh=Deno.env.get("GITHUB_TOKEN");
     if(gh){
