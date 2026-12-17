@@ -334,6 +334,10 @@ def get_ai_generation_job_status():
     return result.get("job")
 
 
+class AIOperationInProgressError(RuntimeError):
+    """Raised when another Generate/Edit job already owns the user's AI slot."""
+
+
 def queue_ai_edit_job(payload):
     """Queue a durable Staging Edit job; Gemini runs outside the Streamlit session."""
     response = requests.post(
@@ -352,6 +356,10 @@ def queue_ai_edit_job(payload):
         result = {}
     if response.status_code == 402:
         raise RuntimeError("AI Edit ke liye paryapt Credits nahi hain.")
+    if response.status_code == 409 and result.get("reason") == "ai_operation_in_progress":
+        raise AIOperationInProgressError(
+            "Another AI task is already running. Please wait until it finishes or fails."
+        )
     if not response.ok or not result.get("ok"):
         raise RuntimeError(result.get("error") or "AI Edit job queue nahi ho saki.")
     return result
@@ -2869,50 +2877,56 @@ Task:
                         st.success("Changes apply ho gaye aur latest version My Apps mein save ho gaya!")
                         st.rerun()
                 except Exception as e:
-                    # Keep technical diagnostics in server logs only; never expose
-                    # Gemini/provider internals or HTML snippets to customers.
-                    # Structured, content-free diagnostics: never log prompts, HTML, tokens,
-                    # customer identifiers, credentials, or provider response bodies.
-                    failure_category = (
-                        "provider_unavailable" if provider_unavailable else
-                        "gemini_or_model" if edit_stage == "gemini_generation" else
-                        "html_validation" if edit_stage == "html_validation" else
-                        "cloud_integration" if edit_stage == "cloud_integration" else
-                        "app_save_or_credit_settlement" if edit_stage in ("credit_settlement_and_save", "legacy_app_save") else
-                        "dashboard_refresh" if edit_stage == "dashboard_refresh" else
-                        "billing_or_preparation" if edit_stage in ("limit_check", "prepare_prompt", "token_estimation", "credit_reservation") else
-                        "usage_recording" if edit_stage == "usage_recording" else
-                        "other"
-                    )
-                    print("APPORA_AI_EDIT_DIAGNOSTIC " + json.dumps({
-                        "stage": edit_stage,
-                        "category": failure_category,
-                        "exception_type": type(e).__name__,
-                        "provider_status_code": getattr(e, "code", None) or getattr(e, "status_code", None),
-                        "failure_counted": bool(count_edit_failure),
-                        "credit_reservation_active": bool(edit_reservation_active),
-                        "save_completed": bool(edit_save_completed),
-                    }, separators=(",", ":"), default=str))
-                    if count_edit_failure:
-                        try:
-                            failure_result = call_ai_credit_billing(
-                                "edit_limit_fail", edit_guard_request_id,
-                                user_id=current_user_id, app_id=str(selected_edit_app_id)
-                            )
-                            failed_count = int(failure_result.get("consecutive_failures") or 0)
-                            if failure_result.get("blocked"):
-                                st.error(
-                                    f"Is app mein 3 lagatar AI edits fail hue. "
-                                    f"Ab 30 minute ka safety pause laga hai."
-                                )
-                            else:
-                                st.warning(f"Is app ki lagatar failed edits: {failed_count}/3.")
-                        except Exception as counter_error:
-                            print(f"APPORA AI edit failure counter update pending: {type(counter_error).__name__}")
-                    if provider_unavailable:
-                        st.error("Server temporarily unavailable. Please try again after some time.")
+                    if isinstance(e, AIOperationInProgressError):
+                        # A concurrency conflict is an expected guard, not a failed Edit.
+                        # No job/credit reservation was created, so do not count a failure.
+                        count_edit_failure = False
+                        st.info(str(e))
                     else:
-                        st.error("Edit could not be completed. Please try again. Your previous app is safe.")
+                        # Keep technical diagnostics in server logs only; never expose
+                        # Gemini/provider internals or HTML snippets to customers.
+                        # Structured, content-free diagnostics: never log prompts, HTML, tokens,
+                        # customer identifiers, credentials, or provider response bodies.
+                        failure_category = (
+                            "provider_unavailable" if provider_unavailable else
+                            "gemini_or_model" if edit_stage == "gemini_generation" else
+                            "html_validation" if edit_stage == "html_validation" else
+                            "cloud_integration" if edit_stage == "cloud_integration" else
+                            "app_save_or_credit_settlement" if edit_stage in ("credit_settlement_and_save", "legacy_app_save") else
+                            "dashboard_refresh" if edit_stage == "dashboard_refresh" else
+                            "billing_or_preparation" if edit_stage in ("limit_check", "prepare_prompt", "token_estimation", "credit_reservation") else
+                            "usage_recording" if edit_stage == "usage_recording" else
+                            "other"
+                        )
+                        print("APPORA_AI_EDIT_DIAGNOSTIC " + json.dumps({
+                            "stage": edit_stage,
+                            "category": failure_category,
+                            "exception_type": type(e).__name__,
+                            "provider_status_code": getattr(e, "code", None) or getattr(e, "status_code", None),
+                            "failure_counted": bool(count_edit_failure),
+                            "credit_reservation_active": bool(edit_reservation_active),
+                            "save_completed": bool(edit_save_completed),
+                        }, separators=(",", ":"), default=str))
+                        if count_edit_failure:
+                            try:
+                                failure_result = call_ai_credit_billing(
+                                    "edit_limit_fail", edit_guard_request_id,
+                                    user_id=current_user_id, app_id=str(selected_edit_app_id)
+                                )
+                                failed_count = int(failure_result.get("consecutive_failures") or 0)
+                                if failure_result.get("blocked"):
+                                    st.error(
+                                        f"Is app mein 3 lagatar AI edits fail hue. "
+                                        f"Ab 30 minute ka safety pause laga hai."
+                                    )
+                                else:
+                                    st.warning(f"Is app ki lagatar failed edits: {failed_count}/3.")
+                            except Exception as counter_error:
+                                print(f"APPORA AI edit failure counter update pending: {type(counter_error).__name__}")
+                        if provider_unavailable:
+                            st.error("Server temporarily unavailable. Please try again after some time.")
+                        else:
+                            st.error("Edit could not be completed. Please try again. Your previous app is safe.")
                 finally:
                     if edit_reservation_active and not edit_save_completed:
                         edit_stage = "credit_release"
