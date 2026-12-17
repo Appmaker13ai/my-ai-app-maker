@@ -37,14 +37,14 @@ jobs:
           SUPABASE_URL: https://gamffvewzbxexsdqwlda.supabase.co
         run: python scripts/ai_edit_worker.py
 
-      - name: Release reservation if worker is interrupted
-        if: failure()
+      - name: Release reservation if worker fails or is cancelled
+        if: ${{ failure() || cancelled() }}
         env:
           JOB_ID: ${{ inputs.job_id }}
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl --silent --show-error -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/ai-edit-job-runner" \\
+          curl --silent --show-error --fail-with-body -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/ai-edit-job-runner" \\
             -H "Content-Type: application/json" \\
             -H "x-github-token: ${GH_TOKEN}" \\
             -H "x-github-run-id: ${RUN_ID}" \\
