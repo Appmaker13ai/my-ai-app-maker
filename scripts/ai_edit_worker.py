@@ -1,0 +1,55 @@
+import os,sys,time,re
+from pathlib import Path
+import requests
+from google import genai
+from ai_pricing import price_usage
+from appora_cloud_support import inject_appora_cloud_support
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
+BASE=os.environ["SUPABASE_URL"].rstrip("/")+"/functions/v1"
+JOB_ID=os.environ["JOB_ID"];RUN_ID=os.environ["RUN_ID"];GH_TOKEN=os.environ["GH_TOKEN"];API=os.environ["GEMINI_API_KEY"]
+H={"x-github-token":GH_TOKEN,"x-github-run-id":RUN_ID,"Content-Type":"application/json"}
+def post(payload,timeout=120):
+ r=requests.post(BASE+"/ai-edit-job-runner",headers=H,json=payload,timeout=timeout)
+ try:d=r.json()
+ except Exception:d={}
+ if not r.ok:raise RuntimeError(d.get("error","edit_job_operation_failed"))
+ return d
+def extract_html(value):
+ raw=str(value or "").strip();raw=re.sub(r"^\\s*```(?:html)?\\s*","",raw,flags=re.I);raw=re.sub(r"\\s*```\\s*$","",raw)
+ m=re.search(r"<!DOCTYPE\\s+html\\b.*?</html\\s*>",raw,re.I|re.S)
+ if not m:raise RuntimeError("incomplete_html_response")
+ html=m.group(0)
+ for p in (r"<head\\b",r"<body\\b",r"</body\\s*>",r"</html\\s*>\\s*$"):
+  if not re.search(p,html,re.I):raise RuntimeError("invalid_html_document")
+ return html
+def main():
+ job=post({"action":"claim","job_id":JOB_ID})
+ client=genai.Client(api_key=API);response=None
+ for attempt in range(2):
+  try:
+   response=client.models.generate_content(model="gemini-3.8-flash",contents=job["prompt"],config={"max_output_tokens":32768})
+   break
+  except Exception as e:
+   msg=str(e).lower()
+   if attempt==0 and any(x in msg for x in ("429","503","502","500","timeout","temporarily unavailable","resource_exhausted")):time.sleep(8);continue
+   raise
+ html=extract_html(getattr(response,"text",""))
+ if "window.APPORA.auth" in job["original_html"] and "window.APPORA.auth" not in html:raise RuntimeError("appora_auth_integration_missing")
+ if "window.APPORA.data" in job["original_html"] and "window.APPORA.data" not in html:raise RuntimeError("appora_cloud_integration_missing")
+ html=inject_appora_cloud_support(html,job["appora_app_id"],job["app_name"],supabase_url=job["supabase_url"],publishable_key=job["supabase_publishable_key"])
+ usage=getattr(response,"usage_metadata",None)
+ if usage is None:raise RuntimeError("provider_usage_metadata_missing")
+ p=int(getattr(usage,"prompt_token_count",0) or 0);c=int(getattr(usage,"candidates_token_count",0) or 0);t=int(getattr(usage,"thoughts_token_count",0) or 0)
+ q=price_usage(p,c,t);actual=int(q["credits_to_charge"])
+ if actual>int(job["reserved_credits"]):raise RuntimeError("actual_usage_exceeded_reservation")
+ details={"model_id":q["model_id"],"pricing_version":q["pricing_version"],"prompt_tokens":p,"candidate_tokens":c,"thinking_tokens":t,"provider_cost_usd":str(q["provider_cost_usd"]),"provider_cost_inr":str(q["provider_cost_inr"]),"gross_margin":str(q["gross_margin"]),"operation_type":"edit","appora_app_id":job["appora_app_id"]}
+ done=post({"action":"complete","job_id":JOB_ID,"html_content":html,"actual_credits":actual,"usage_metadata":details})
+ if not done.get("ok") or not done.get("app_id"):raise RuntimeError("atomic_edit_save_not_confirmed")
+ print("APPORA AI Edit saved and Credits settled.")
+if __name__=="__main__":
+ try:main()
+ except Exception as e:
+  code="provider_temporary_failure" if any(x in str(e).lower() for x in ("429","503","502","500","timeout","temporarily unavailable")) else str(e).split(":")[0][:80]
+  try:post({"action":"fail","job_id":JOB_ID,"error_code":code})
+  except Exception:pass
+  print("APPORA AI Edit failed safely:",type(e).__name__);sys.exit(1)
