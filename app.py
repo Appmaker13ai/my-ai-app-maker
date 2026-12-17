@@ -2421,6 +2421,7 @@ else:
                 edit_save_completed = False
                 count_edit_failure = False
                 provider_unavailable = False
+                edit_stage = "limit_check"
                 try:
                     limit_result = call_ai_credit_billing(
                         "edit_limit_check", edit_guard_request_id,
@@ -2438,6 +2439,7 @@ else:
                             f"Is app mein 3 lagatar failed edits ho chuke hain. "
                             f"Safety ke liye {retry_minutes} minute baad dobara try karein."
                         )
+                    edit_stage = "prepare_prompt"
                     api_key = st.secrets["GEMINI_API_KEY"]
                     with st.spinner("APPORA AI aapke changes kar raha hai..."):
                         client = genai.Client(api_key=api_key)
@@ -2470,6 +2472,7 @@ Task:
 """
                         edit_max_output_tokens = 16384
                         if is_credit_edit:
+                            edit_stage = "token_estimation"
                             prompt_count = client.models.count_tokens(
                                 model="gemini-3.8-flash", contents=edit_prompt
                             )
@@ -2478,6 +2481,7 @@ Task:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
                             # Full HTML regeneration needs a larger bounded output budget.
                             # Reserve 2x the estimate; settle actual usage after successful save.
+                            edit_stage = "credit_reservation"
                             billing_summary = get_billing_summary(st.session_state.access_token)
                             available_edit_credits = int(billing_summary.get("balance") or 0)
                             edit_estimate_quote = price_usage(
@@ -2502,6 +2506,7 @@ Task:
                                 raise RuntimeError("AI Edit Credits reservation confirm nahi hui; balance badal gaya ho sakta hai. Dobara try karein.")
 
                         response = None
+                        edit_stage = "gemini_generation"
                         for gemini_attempt in range(2):
                             try:
                                 response = client.models.generate_content(
@@ -2536,13 +2541,16 @@ Task:
                         # Any failure after a valid provider response (including save errors)
                         # counts for this app; a completed save resets the counter below.
                         count_edit_failure = True
+                        edit_stage = "usage_recording"
                         record_gemini_usage(
                             response, current_user_id, "edit",
                             st.session_state.selected_appora_app_id
                         )
+                        edit_stage = "html_validation"
                         result = (response.text or "").strip()
                         updated_html = extract_and_validate_full_html(current_edit_html, result)
                         if st.session_state.selected_appora_app_id:
+                            edit_stage = "cloud_integration"
                             updated_html = inject_appora_cloud_support(
                                 updated_html,
                                 st.session_state.selected_appora_app_id,
@@ -2550,6 +2558,7 @@ Task:
                             )
 
                         if is_credit_edit:
+                            edit_stage = "credit_settlement_and_save"
                             usage = getattr(response, "usage_metadata", None)
                             if usage is None:
                                 actual_edit_credits = edit_reserved_credits
@@ -2588,6 +2597,7 @@ Task:
                             edit_reservation_active = False
                             edit_save_completed = True
                         else:
+                            edit_stage = "legacy_app_save"
                             legacy_format = "html" if selected_edit_mode.endswith("HTML entitlement") else "apk"
                             complete_paid_app_edit(
                                 selected_edit_app_id,
@@ -2607,6 +2617,7 @@ Task:
                             )
                         except Exception as reset_error:
                             print(f"APPORA AI edit failure counter reset pending: {type(reset_error).__name__}")
+                        edit_stage = "dashboard_refresh"
                         refreshed_apps = (
                             supabase.table("user_apps")
                             .select("*")
@@ -2621,10 +2632,28 @@ Task:
                 except Exception as e:
                     # Keep technical diagnostics in server logs only; never expose
                     # Gemini/provider internals or HTML snippets to customers.
-                    print(
-                        "APPORA AI edit failed: "
-                        f"{type(e).__name__}: {str(e)[:500]}"
+                    # Structured, content-free diagnostics: never log prompts, HTML, tokens,
+                    # customer identifiers, credentials, or provider response bodies.
+                    failure_category = (
+                        "provider_unavailable" if provider_unavailable else
+                        "gemini_or_model" if edit_stage == "gemini_generation" else
+                        "html_validation" if edit_stage == "html_validation" else
+                        "cloud_integration" if edit_stage == "cloud_integration" else
+                        "app_save_or_credit_settlement" if edit_stage in ("credit_settlement_and_save", "legacy_app_save") else
+                        "dashboard_refresh" if edit_stage == "dashboard_refresh" else
+                        "billing_or_preparation" if edit_stage in ("limit_check", "prepare_prompt", "token_estimation", "credit_reservation") else
+                        "usage_recording" if edit_stage == "usage_recording" else
+                        "other"
                     )
+                    print("APPORA_AI_EDIT_DIAGNOSTIC " + json.dumps({
+                        "stage": edit_stage,
+                        "category": failure_category,
+                        "exception_type": type(e).__name__,
+                        "provider_status_code": getattr(e, "code", None) or getattr(e, "status_code", None),
+                        "failure_counted": bool(count_edit_failure),
+                        "credit_reservation_active": bool(edit_reservation_active),
+                        "save_completed": bool(edit_save_completed),
+                    }, separators=(",", ":"), default=str))
                     if count_edit_failure:
                         try:
                             failure_result = call_ai_credit_billing(
@@ -2647,6 +2676,7 @@ Task:
                         st.error("Edit could not be completed. Please try again. Your previous app is safe.")
                 finally:
                     if edit_reservation_active and not edit_save_completed:
+                        edit_stage = "credit_release"
                         try:
                             call_ai_credit_billing(
                                 "release", edit_request_id, user_id=current_user_id, reason="edit_failed"
