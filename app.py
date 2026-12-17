@@ -2319,7 +2319,32 @@ Ensure every visible button and form works.
                             prompt_tokens_estimate = int(getattr(prompt_count, "total_tokens", 0) or 0)
                             if prompt_tokens_estimate <= 0:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
-                            edit_reserve_quote = price_usage(prompt_tokens_estimate, 0, 65536)
+                            # Adapt the output budget to the customer's current balance so a
+                            # smaller edit can still run without requiring the full 65,536-token reserve.
+                            billing_summary = get_billing_summary(st.session_state.access_token)
+                            available_edit_credits = int(billing_summary.get("balance") or 0)
+                            low, high = 0, 65536
+                            affordable_output_tokens = 0
+                            while low <= high:
+                                midpoint = (low + high) // 2
+                                quote = price_usage(prompt_tokens_estimate, 0, midpoint)
+                                if int(quote["credits_to_charge"]) <= available_edit_credits:
+                                    affordable_output_tokens = midpoint
+                                    low = midpoint + 1
+                                else:
+                                    high = midpoint - 1
+
+                            minimum_edit_tokens = 1024
+                            if affordable_output_tokens < minimum_edit_tokens:
+                                minimum_quote = price_usage(prompt_tokens_estimate, 0, minimum_edit_tokens)
+                                minimum_credits = int(minimum_quote["credits_to_charge"])
+                                raise RuntimeError(
+                                    f"Is edit ko shuru karne ke liye kam se kam {minimum_credits} Credits chahiye. "
+                                    f"Aapke paas {available_edit_credits} Credits hain. Chhoti edit ya top-up ke baad dobara koshish karein."
+                                )
+
+                            edit_max_output_tokens = affordable_output_tokens
+                            edit_reserve_quote = price_usage(prompt_tokens_estimate, 0, edit_max_output_tokens)
                             edit_reserved_credits = int(edit_reserve_quote["credits_to_charge"])
                             # Mark the reservation as potentially active before the network call.
                             # The final release is safe even if the reserve request never reached Supabase.
@@ -2329,12 +2354,12 @@ Ensure every visible button and form works.
                                 amount=edit_reserved_credits, operation_type="edit"
                             )
                             if reserve_result.get("status") != "reserved":
-                                raise RuntimeError("AI Edit Credits reservation confirm nahi hui; edit start nahi ki gayi.")
+                                raise RuntimeError("AI Edit Credits reservation confirm nahi hui; balance badal gaya ho sakta hai. Dobara try karein.")
 
                         response = client.models.generate_content(
                             model="gemini-3.8-flash",
                             contents=edit_prompt,
-                            config={"max_output_tokens": 65536}
+                            config={"max_output_tokens": edit_max_output_tokens}
                         )
                         record_gemini_usage(
                             response, current_user_id, "edit",
