@@ -2347,7 +2347,7 @@ else:
     if current_generation_job:
         generation_status = current_generation_job.get("status")
         if generation_status in ("queued", "running"):
-            st.info("Aapka app background mein ban raha hai. Page refresh karne ya login restore karne par bhi kaam nahi rukega.")
+            st.info(f"'{current_generation_job.get('app_name') or 'Aapka app'}' background mein ban raha hai. Page refresh karne ya login restore karne par bhi kaam nahi rukega.")
             if st.button("🔄 Check Generation Status", key="appora_check_generation_status"):
                 st.rerun()
         elif generation_status == "succeeded":
@@ -2367,7 +2367,8 @@ else:
     )
 
     # GENERATE APP — queue durably, then let the server-side worker continue.
-    if st.button("🚀 Generate My App"):
+    generation_busy = bool(current_generation_job and current_generation_job.get("status") in ("queued", "running"))
+    if st.button("🚀 Generate My App", disabled=generation_busy):
         if not app_name.strip() or not idea.strip():
             st.warning("App ka naam aur zaroorat dono likhein.")
         else:
