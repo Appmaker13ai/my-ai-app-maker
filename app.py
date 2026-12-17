@@ -239,25 +239,43 @@ def call_ai_credit_billing(action, request_id, **payload):
     nonce = uuid.uuid4().hex
     signed = f"{timestamp}.{nonce}.{user_id}.{raw_body}"
     signature = hmac.new(secret.encode("utf-8"), signed.encode("utf-8"), hashlib.sha256).hexdigest()
-    response = requests.post(
-        f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/appora-ai-credit-billing",
-        headers={
-            "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
-            "Authorization": f"Bearer {st.session_state.access_token}",
-            "Content-Type": "application/json",
-            "X-Appora-Timestamp": timestamp,
-            "X-Appora-Nonce": nonce,
-            "X-Appora-Signature": signature,
-        },
-        data=raw_body.encode("utf-8"),
-        timeout=30,
-    )
+    last_transport_error = None
+    response = None
+    for attempt in range(3):
+        try:
+            response = requests.post(
+                f"{st.secrets['SUPABASE_URL'].rstrip('/')}/functions/v1/appora-ai-credit-billing",
+                headers={
+                    "apikey": st.secrets["SUPABASE_PUBLISHABLE_KEY"],
+                    "Authorization": f"Bearer {st.session_state.access_token}",
+                    "Content-Type": "application/json",
+                    "X-Appora-Timestamp": timestamp,
+                    "X-Appora-Nonce": nonce,
+                    "X-Appora-Signature": signature,
+                },
+                data=raw_body.encode("utf-8"),
+                timeout=30,
+            )
+        except requests.RequestException as exc:
+            last_transport_error = exc
+            if attempt < 2:
+                continue
+            raise RuntimeError(
+                "AI billing response confirm nahi hui. Same request ID ke saath retry safe hai; Admin review zaroori ho sakta hai."
+            ) from exc
+
+        if response.status_code == 429 or response.status_code >= 500:
+            if attempt < 2:
+                continue
+        break
+
     try:
-        result = response.json()
+        result = response.json() if response is not None else {}
     except Exception:
         result = {}
-    if not response.ok or not result.get("ok"):
-        raise RuntimeError(result.get("error") or result.get("message") or f"AI billing error ({response.status_code})")
+    if response is None or not response.ok or not result.get("ok"):
+        status = response.status_code if response is not None else "network"
+        raise RuntimeError(result.get("error") or result.get("message") or f"AI billing error ({status})")
     return result
 
 
@@ -2104,13 +2122,15 @@ else:
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye AI request roki gayi.")
                             reserve_quote = price_usage(prompt_token_estimate, 0, 8192)
                             ai_reserved_credits = int(reserve_quote["credits_to_charge"])
+                            # Mark the reservation as potentially active before the network call.
+                            # The final release is safe even if the reserve request never reached Supabase.
+                            ai_reservation_active = True
                             reserve_result = call_ai_credit_billing(
                                 "reserve", ai_request_id,
                                 amount=ai_reserved_credits, operation_type="generate"
                             )
                             if reserve_result.get("status") != "reserved":
                                 raise RuntimeError("AI Credits reservation confirm nahi hui; generation start nahi ki gayi.")
-                            ai_reservation_active = True
                             response = client.models.generate_content(
                                 model="gemini-3.8-flash",
                                 contents=prompt,
@@ -2294,13 +2314,15 @@ Ensure every visible button and form works.
                                 raise RuntimeError("Prompt token estimate nahi mila; Credits safe rakhne ke liye edit roki gayi.")
                             edit_reserve_quote = price_usage(prompt_tokens_estimate, 0, 8192)
                             edit_reserved_credits = int(edit_reserve_quote["credits_to_charge"])
+                            # Mark the reservation as potentially active before the network call.
+                            # The final release is safe even if the reserve request never reached Supabase.
+                            edit_reservation_active = True
                             reserve_result = call_ai_credit_billing(
                                 "reserve", edit_request_id,
                                 amount=edit_reserved_credits, operation_type="edit"
                             )
                             if reserve_result.get("status") != "reserved":
                                 raise RuntimeError("AI Edit Credits reservation confirm nahi hui; edit start nahi ki gayi.")
-                            edit_reservation_active = True
 
                         response = client.models.generate_content(
                             model="gemini-3.8-flash",
