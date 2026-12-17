@@ -101,7 +101,7 @@ def main():
     if actual > int(job["reserved_credits"]):
         raise RuntimeError("actual_usage_exceeded_reservation")
     details.update({
-        "user_id": job.get("user_id"),
+        "user_id": job["user_id"],
         "appora_app_id": job["appora_app_id"],
         "operation_type": "generate",
     })
