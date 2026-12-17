@@ -35,7 +35,7 @@ Deno.serve(async(req:Request)=>{
   const jobId=created.job_id;
   const {data:job,error:jobError}=await admin.from("ai_generation_jobs").select("id,status,github_run_id").eq("id",jobId).eq("user_id",userData.user.id).maybeSingle();
   if(jobError||!job)return json({error:"Generation job could not be loaded"},500);
-  if(job.status==="queued"&&job.github_run_id===null){
+  if(!created.existing&&job.status==="queued"&&job.github_run_id===null){
     const dispatch=await fetch("https://api.github.com/repos/apporaai/appora-ai/actions/workflows/customer-apk-build.yml/dispatches",{
       method:"POST",headers:{Authorization:`Bearer ${gh}`,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
       body:JSON.stringify({ref:"staging/appora-staging",inputs:{job_id:jobId}})
