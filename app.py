@@ -3154,37 +3154,32 @@ Task:
                     download_url = st.session_state.get("customer_apk_downloads", {}).get(app_id)
                     apk_is_active = st.session_state.get("customer_apk_active", {}).get(app_id, False)
 
-                    # When a completed APK is already known, make the primary control
-                    # a direct download link so one click starts the free download.
+                    # One customer-facing control only. The recovery check above
+                    # supplies the newest successful APK URL (including the last
+                    # successful APK when a newer rebuild is still running/failed).
                     if download_url and not apk_is_active:
-                        st.link_button(
-                            "📥 Download existing APK (Free)",
-                            download_url,
-                            use_container_width=True,
-                        )
-                    elif st.button("📥 Check existing APK / Free download", key=f"existing_customer_apk_{app_id}"):
-                        try:
-                            existing_result = call_customer_apk_function(
-                                "get-customer-apk-status",
-                                {"app_id": app_id}
-                            )
-                            if existing_result.get("status") == "completed" and existing_result.get("download_url"):
-                                st.session_state.setdefault("customer_apk_downloads", {})[app_id] = existing_result["download_url"]
-                                st.success("Pehle se built APK available hai. Neeche Download button dabayein; download free hai.")
-                            else:
-                                st.info("Is app ka abhi koi completed APK build nahi mila.")
-                        except Exception as e:
-                            st.error(f"Existing APK check error: {e}")
-
-                    render_customer_apk_progress(st.session_state.access_token, app_id)
-
-                    download_url = st.session_state.get("customer_apk_downloads", {}).get(app_id)
-                    if download_url and not st.session_state.get("customer_apk_active", {}).get(app_id, False):
                         st.link_button(
                             "📥 Download APK (Free)",
                             download_url,
                             use_container_width=True,
                         )
+                    else:
+                        if st.button("📥 Download APK (Free)", key=f"existing_customer_apk_{app_id}", disabled=apk_is_active):
+                            try:
+                                existing_result = call_customer_apk_function(
+                                    "get-customer-apk-status",
+                                    {"app_id": app_id}
+                                )
+                                available_url = existing_result.get("download_url") or existing_result.get("previous_apk_download_url")
+                                if available_url:
+                                    st.session_state.setdefault("customer_apk_downloads", {})[app_id] = available_url
+                                    st.rerun()
+                                else:
+                                    st.info("Is app ka abhi koi completed APK build nahi mila.")
+                            except Exception as e:
+                                st.error(f"Existing APK download check error: {e}")
+
+                    render_customer_apk_progress(st.session_state.access_token, app_id)
 
                 with delete_col:
                     if st.button("🗑️ Delete", key=f"delete_saved_app_{app_id}"):
