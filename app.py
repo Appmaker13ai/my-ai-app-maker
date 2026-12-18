@@ -132,6 +132,49 @@ def call_customer_apk_function(function_name, payload):
 
 
 
+@st.fragment(run_every="3s")
+def render_customer_apk_progress(access_token, app_id):
+    """Poll a customer's APK build and keep a visible running/completed state."""
+    job_id = st.session_state.get("customer_apk_jobs", {}).get(app_id)
+    if not job_id:
+        return
+    active_map = st.session_state.setdefault("customer_apk_active", {})
+    status_map = st.session_state.setdefault("customer_apk_status", {})
+    if active_map.get(app_id, True):
+        try:
+            result = call_customer_apk_function("get-customer-apk-status", {"job_id": job_id})
+            status_map[app_id] = result
+            status = result.get("status", "queued")
+            if status == "completed":
+                active_map[app_id] = False
+                if result.get("download_url"):
+                    st.session_state.setdefault("customer_apk_downloads", {})[app_id] = result["download_url"]
+            elif status == "failed":
+                active_map[app_id] = False
+        except Exception as exc:
+            status_map[app_id] = {"status": "checking", "message": str(exc)}
+    result = status_map.get(app_id) or {}
+    status = result.get("status", "queued")
+    if status in ("queued", "building", "checking"):
+        with st.status("⏳ APK build ho rahi hai…", state="running", expanded=True):
+            st.write("Build status: " + ("GitHub runner se connection check ho raha hai" if status == "checking" else status.title()))
+            st.caption("Is page par progress automatic update hoti rahegi. Build ke dauran dobara button dabane ki zarurat nahi.")
+    elif status == "completed":
+        with st.status("✅ APK successfully ready hai", state="complete", expanded=True):
+            st.write("Naya APK private storage mein save ho gaya hai.")
+            st.caption("APK download karna free hai. Is APK ko dobara download karne par Credits nahi lagenge.")
+        download_url = st.session_state.get("customer_apk_downloads", {}).get(app_id)
+        if download_url:
+            st.markdown(f"[📥 Download APK]({download_url})")
+    elif status == "failed":
+        with st.status("❌ APK build fail ho gaya", state="error", expanded=True):
+            st.write("Reserved 100 Credits refund/release kar diye jayenge. Balance refresh ho raha hai.")
+    else:
+        with st.status("⏳ APK build request received", state="running", expanded=True):
+            st.write("Build queue mein hai. Status automatic check ho raha hai.")
+
+
+
 def check_appora_internal_billing_secret(access_token, user_id):
     """Verify the Streamlit and Staging Edge Function share the same private secret."""
     try:
@@ -604,6 +647,17 @@ def get_billing_summary(access_token):
     if not response.ok or not result.get("ok"):
         raise RuntimeError(result.get("error") or f"Billing summary error ({response.status_code})")
     return result.get("summary") or {}
+
+
+
+@st.fragment(run_every="5s")
+def render_customer_credit_balance(access_token):
+    """Refresh the signed-in customer's available Credits without a full-page reload."""
+    try:
+        latest = get_billing_summary(access_token)
+        st.metric("Available credits", int(latest.get("balance") or 0))
+    except Exception:
+        st.caption("Credits balance refresh ho raha hai…")
 
 
 def complete_paid_app_edit(app_id, app_format, html_content, access_token):
@@ -2313,7 +2367,7 @@ else:
     billing_summary = {}
     try:
         billing_summary = get_billing_summary(st.session_state.access_token)
-        st.metric("Available credits", int(billing_summary.get("balance") or 0))
+        render_customer_credit_balance(st.session_state.access_token)
         active_subscriptions = billing_summary.get("subscriptions") or []
         if active_subscriptions:
             st.markdown("**Active subscriptions**")
@@ -3047,15 +3101,20 @@ Task:
 
                 with apk_col:
                     st.caption("Naya APK build / rebuild: 100 Credits. Pehle se built APK ka download FREE.")
-                    if st.button("📦 Build / Rebuild APK (100 Credits)", key=f"build_customer_apk_{app_id}"):
+                    apk_active = st.session_state.setdefault("customer_apk_active", {}).get(app_id, False)
+                    build_label = "⏳ APK Building…" if apk_active else "📦 Build / Rebuild APK (100 Credits)"
+                    if st.button(build_label, key=f"build_customer_apk_{app_id}", disabled=apk_active):
                         try:
-                            with st.spinner("Aapki app ki APK build request bhej rahe hain..."):
+                            with st.spinner("APK build request securely submit ho rahi hai…"):
                                 build_result = call_customer_apk_function(
                                     "stage-customer-app-for-apk",
                                     {"app_id": app_id}
                                 )
                             st.session_state.setdefault("customer_apk_jobs", {})[app_id] = build_result["job_id"]
-                            st.success("100 Credits deduct ho gaye. APK build request bhej di gayi hai. Build fail hone par Credits refund honge.")
+                            st.session_state.setdefault("customer_apk_active", {})[app_id] = True
+                            st.session_state.setdefault("customer_apk_status", {})[app_id] = {"status": "queued"}
+                            st.success("100 Credits reserve/deduct ho gaye. APK build shuru ho gaya hai.")
+                            st.rerun()
                         except Exception as e:
                             st.error(f"APK request error: {e}")
 
@@ -3073,28 +3132,11 @@ Task:
                         except Exception as e:
                             st.error(f"Existing APK check error: {e}")
 
-                    job_id = st.session_state.get("customer_apk_jobs", {}).get(app_id)
-                    if job_id:
-                        if st.button("🔄 Check APK", key=f"check_customer_apk_{app_id}"):
-                            try:
-                                status_result = call_customer_apk_function(
-                                    "get-customer-apk-status",
-                                    {"job_id": job_id}
-                                )
-                                if status_result.get("status") == "completed":
-                                    st.session_state.setdefault("customer_apk_downloads", {})[app_id] = status_result["download_url"]
-                                    st.success("APK taiyar hai! Neeche Download APK link kholen.")
-                                elif status_result.get("status") == "failed":
-                                    st.error("APK build fail ho gaya. Dobara Build APK dabayein.")
-                                    st.session_state.setdefault("customer_apk_jobs", {}).pop(app_id, None)
-                                else:
-                                    st.info(f"APK status: {status_result.get('status', 'queued')}. Thodi der baad phir check karein.")
-                            except Exception as e:
-                                st.error(f"APK status error: {e}")
+                    render_customer_apk_progress(st.session_state.access_token, app_id)
 
-                        download_url = st.session_state.get("customer_apk_downloads", {}).get(app_id)
-                        if download_url:
-                            st.markdown(f"[📥 Download APK]({download_url})")
+                    download_url = st.session_state.get("customer_apk_downloads", {}).get(app_id)
+                    if download_url and not st.session_state.get("customer_apk_active", {}).get(app_id, False):
+                        st.markdown(f"[📥 Download APK]({download_url})")
 
                 with delete_col:
                     if st.button("🗑️ Delete", key=f"delete_saved_app_{app_id}"):
