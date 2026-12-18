@@ -7,7 +7,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   try {
     const token = req.headers.get("x-github-token"), runId = req.headers.get("x-github-run-id");
-    if (!token || !/^\\d+$/.test(runId ?? "")) return json({ error: "Trusted runner required" }, 401);
+    if (!token || !/^\d+$/.test(runId ?? "")) return json({ error: "Trusted runner required" }, 401);
     const r = await fetch(`https://api.github.com/repos/apporaai/appora-ai/actions/runs/${runId}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
     if (!r.ok) return json({ error: "Unable to verify workflow run" }, 403);
     const x = await r.json();
