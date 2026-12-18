@@ -456,6 +456,53 @@ def get_ai_edit_job_status():
     return result.get("job")
 
 
+@st.fragment(run_every="30s")
+def render_customer_notifications(current_user_id):
+    """Show durable, user-scoped notifications created by Staging database triggers."""
+    try:
+        response = (
+            supabase.table("app_notifications")
+            .select("id,category,title,message,read_at,created_at")
+            .eq("user_id", str(current_user_id))
+            .order("created_at", desc=True)
+            .limit(20)
+            .execute()
+        )
+        notifications = response.data or []
+    except Exception as notification_error:
+        print("APPORA notifications load pending: " + type(notification_error).__name__)
+        return
+
+    unread_count = sum(1 for item in notifications if not item.get("read_at"))
+    with st.expander(f"🔔 Notifications ({unread_count} unread)", expanded=unread_count > 0):
+        st.caption("APK build, AI Generate/Edit aur Credits ke latest 20 updates.")
+        if not notifications:
+            st.caption("Abhi koi notification nahi hai.")
+        for item in notifications:
+            left, right = st.columns([5, 1])
+            with left:
+                prefix = "🔵 " if not item.get("read_at") else "✓ "
+                st.write(prefix + str(item.get("title") or "APPORA AI update"))
+                st.write(str(item.get("message") or ""))
+                created_at = str(item.get("created_at") or "").replace("T", " ")[:19]
+                category = str(item.get("category") or "").replace("_", " ").title()
+                st.caption(f"{category} · {created_at}")
+            with right:
+                if not item.get("read_at") and st.button(
+                    "Mark read", key=f"appora_notification_read_{item['id']}"
+                ):
+                    try:
+                        supabase.rpc(
+                            "mark_app_notification_read",
+                            {"p_notification_id": item["id"]},
+                        ).execute()
+                        st.rerun()
+                    except Exception as mark_error:
+                        st.error("Notification update nahi ho saka.")
+                        print("APPORA notification read update failed: " + type(mark_error).__name__)
+    st.caption("Email alerts abhi activate nahi hain; in-app notifications bina paid email service ke kaam karti hain.")
+
+
 @st.fragment(run_every="5s")
 def render_ai_job_progress(current_user_id):
     """Poll active generation/edit jobs and update the page without a manual refresh."""
@@ -2394,6 +2441,7 @@ else:
         st.rerun()
 
     st.divider()
+    render_customer_notifications(current_user_id)
     st.markdown("### 💳 Billing & Credits")
     billing_summary = {}
     try:
