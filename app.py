@@ -185,6 +185,9 @@ def render_customer_apk_progress(access_token, app_id):
         with st.status("✅ APK successfully ready hai", state="complete", expanded=True):
             st.write("APK private storage mein save hai.")
             st.caption("Is APK ko dobara download karna free hai.")
+            version_name = (status_map.get(app_id) or {}).get("version_name")
+            if version_name:
+                st.caption(f"APK Version: {version_name}")
         download_url = st.session_state.get("customer_apk_downloads", {}).get(app_id)
         if download_url:
             st.markdown(f"[📥 Download APK]({download_url})")
@@ -194,6 +197,9 @@ def render_customer_apk_progress(access_token, app_id):
         previous_download = st.session_state.get("customer_apk_downloads", {}).get(app_id)
         if previous_download:
             st.caption("Aapka pichhla successful APK abhi bhi available hai:")
+            previous_version = (status_map.get(app_id) or {}).get("previous_apk_version_name")
+            if previous_version:
+                st.caption(f"Available APK Version: {previous_version}")
             st.markdown(f"[📥 Download previous APK]({previous_download})")
     else:
         with st.status("⏳ APK build request received", state="running", expanded=True):
