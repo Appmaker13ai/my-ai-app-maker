@@ -191,6 +191,10 @@ def render_customer_apk_progress(access_token, app_id):
     elif status == "failed":
         with st.status("❌ APK build fail ho gaya", state="error", expanded=True):
             st.write("100 reserved Credits refund ho chuke hain. Aap baad mein naya build request kar sakte hain.")
+        previous_download = st.session_state.get("customer_apk_downloads", {}).get(app_id)
+        if previous_download:
+            st.caption("Aapka pichhla successful APK abhi bhi available hai:")
+            st.markdown(f"[📥 Download previous APK]({previous_download})")
     else:
         with st.status("⏳ APK build request received", state="running", expanded=True):
             st.write("Build queue mein hai. Status automatic check ho raha hai.")
