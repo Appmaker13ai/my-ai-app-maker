@@ -492,10 +492,11 @@ def render_customer_notifications(current_user_id):
                     "Mark read", key=f"appora_notification_read_{item['id']}"
                 ):
                     try:
-                        supabase.rpc(
-                            "mark_app_notification_read",
-                            {"p_notification_id": item["id"]},
-                        ).execute()
+                        supabase.table("app_notifications").update(
+                            {"read_at": datetime.now(timezone.utc).isoformat()}
+                        ).eq("id", item["id"]).eq(
+                            "user_id", str(current_user_id)
+                        ).is_("read_at", "null").execute()
                         st.rerun()
                     except Exception as mark_error:
                         st.error("Notification update nahi ho saka.")
