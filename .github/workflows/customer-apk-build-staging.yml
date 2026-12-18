@@ -33,6 +33,8 @@ jobs:
           response="$(curl --fail-with-body --silent --show-error -X POST "https://gamffvewzbxexsdqwlda.supabase.co/functions/v1/claim-customer-apk-build" -H "Content-Type: application/json" -H "x-github-token: ${GH_TOKEN}" -H "x-github-run-id: ${RUN_ID}" --data "$(jq -n --arg id "$JOB_ID" '{job_id:$id}')")"
           echo "$response" > "$RUNNER_TEMP/customer-apk-job.json"
           echo "app_name=$(jq -r '.app_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
+          echo "version_code=$(jq -er '.version_code' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
+          echo "version_name=$(jq -er '.version_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
           echo "package_name=$(jq -r '.package_name' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
           echo "html_url=$(jq -r '.html_url' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
           echo "icon_url=$(jq -r '.icon_url // empty' "$RUNNER_TEMP/customer-apk-job.json")" >> "$GITHUB_OUTPUT"
@@ -90,10 +92,12 @@ jobs:
       - name: Build customer APK
         env:
           APP_PACKAGE: ${{ steps.claim.outputs.package_name }}
+          APP_VERSION_CODE: ${{ steps.claim.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.claim.outputs.version_name }}
         run: |
           set -euo pipefail
           cd customer-android
-          gradle --no-daemon assembleDebug -PAPP_PACKAGE="$APP_PACKAGE"
+          gradle --no-daemon assembleDebug -PAPP_PACKAGE="$APP_PACKAGE" -PAPP_VERSION_CODE="$APP_VERSION_CODE" -PAPP_VERSION_NAME="$APP_VERSION_NAME"
       - name: Upload APK to Staging private storage and finalize
         env:
           JOB_ID: ${{ inputs.job_id }}
