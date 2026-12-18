@@ -7,7 +7,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   try {
     const token = req.headers.get("x-github-token"), runId = req.headers.get("x-github-run-id");
-    if (!token || !/^\d+$/.test(runId ?? "")) return json({ error: "Trusted runner required" }, 401);
+    if (!token || !/^\\d+$/.test(runId ?? "")) return json({ error: "Trusted runner required" }, 401);
     const r = await fetch(`https://api.github.com/repos/apporaai/appora-ai/actions/runs/${runId}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
     if (!r.ok) return json({ error: "Unable to verify workflow run" }, 403);
     const x = await r.json();
@@ -17,8 +17,11 @@ Deno.serve(async (req: Request) => {
     const url = Deno.env.get("SUPABASE_URL"), key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !key) return json({ error: "Server configuration unavailable" }, 500);
     const db = createClient(url, key, { auth: { persistSession: false } });
-    const { data, error } = await db.from("apk_build_jobs").update({ status: "failed", error_code: "github_workflow_failed", updated_at: new Date().toISOString() }).eq("id", id).eq("status", "building").eq("github_run_id", Number(runId)).select("id").maybeSingle();
-    if (error) return json({ error: "Unable to update build status" }, 500);
-    return json({ status: data ? "failed" : "unchanged", job_id: id });
+    const { data: job, error } = await db.from("apk_build_jobs").select("id,status,github_run_id").eq("id", id).maybeSingle();
+    if (error) return json({ error: "Unable to validate build job" }, 500);
+    if (!job || job.status !== "building" || job.github_run_id !== Number(runId)) return json({ status: "unchanged", job_id: id });
+    const { data: result, error: refundError } = await db.rpc("fail_customer_apk_build_job", { p_job_id: id, p_error_code: "github_workflow_failed" });
+    if (refundError) return json({ error: "Unable to fail job and refund Credits" }, 500);
+    return json({ status: result?.status ?? "failed", job_id: id, refunded: result?.refunded ?? false });
   } catch (_e) { return json({ error: "Unexpected server error" }, 500); }
 });
