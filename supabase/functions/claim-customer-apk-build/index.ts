@@ -20,14 +20,15 @@ Deno.serve(async (req: Request) => {
     const { data: job, error } = await db.from("apk_build_jobs").select("id,user_id,app_id,storage_path,status").eq("id", jobId).eq("status", "queued").maybeSingle();
     if (error) return json({ error: "Unable to load job" }, 500);
     if (!job) return json({ error: "Job unavailable or already claimed" }, 404);
+    // Claim immediately so every later failure can be tied to this trusted run and refunded.
+    const { data: claimed, error: ce } = await db.from("apk_build_jobs").update({ status: "building", github_run_id: Number(runId), updated_at: new Date().toISOString() }).eq("id", job.id).eq("status", "queued").select("id").maybeSingle();
+    if (ce || !claimed) return json({ error: "Job already claimed" }, 409);
     const { data: app, error: ae } = await db.from("user_apps").select("app_name,app_idea,icon_storage_path").eq("id", job.app_id).eq("user_id", job.user_id).maybeSingle();
     if (ae || !app) return json({ error: "App ownership validation failed" }, 404);
     const { data: html, error: he } = await db.storage.from("customer-apps").createSignedUrl(job.storage_path, 900);
     if (he || !html?.signedUrl) return json({ error: "Unable to access staged HTML" }, 500);
     let iconUrl = "";
     if (app.icon_storage_path) { const { data, error } = await db.storage.from("customer-apps").createSignedUrl(app.icon_storage_path, 900); if (!error && data?.signedUrl) iconUrl = data.signedUrl; }
-    const { data: claimed, error: ce } = await db.from("apk_build_jobs").update({ status: "building", github_run_id: Number(runId), updated_at: new Date().toISOString() }).eq("id", job.id).eq("status", "queued").select("id").maybeSingle();
-    if (ce || !claimed) return json({ error: "Job already claimed" }, 409);
     const name = String(app.app_name || "APPORA App").replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 40) || "APPORA App";
     return json({ job_id: job.id, app_id: job.app_id, app_name: name, app_idea: String(app.app_idea || "").slice(0, 2000), icon_url: iconUrl, package_name: `com.appora.customer.a${job.app_id.replace(/-/g, "").slice(0, 12)}`, html_url: html.signedUrl }, 200);
   } catch (_e) { return json({ error: "Unexpected server error" }, 500); }
