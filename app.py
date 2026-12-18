@@ -2399,6 +2399,29 @@ else:
     try:
         billing_summary = get_billing_summary(st.session_state.access_token)
         render_customer_credit_balance(st.session_state.access_token)
+        recent_credit_history = billing_summary.get("recent_credit_history") or []
+        if recent_credit_history:
+            with st.expander("Recent Credits history", expanded=False):
+                for credit_entry in recent_credit_history:
+                    entry_type = str(credit_entry.get("entry_type") or "").lower()
+                    amount = int(credit_entry.get("amount") or 0)
+                    source = str(credit_entry.get("source") or "").replace("_", " ").title()
+                    labels = {
+                        "debit": "Credits used",
+                        "refund": "Credits refunded",
+                        "grant": "Credits added",
+                    }
+                    label = labels.get(entry_type, "Credits update")
+                    amount_label = f"+{amount}" if amount > 0 else str(amount)
+                    created_at = str(credit_entry.get("created_at") or "").replace("T", " ")[:19]
+                    reason = credit_entry.get("reason") or source
+                    st.write(
+                        f"- **{label}: {amount_label}** | Balance: "
+                        f"{int(credit_entry.get('balance_after') or 0)} | "
+                        f"{reason} | {created_at}"
+                    )
+        else:
+            st.caption("Abhi koi Credits transaction history available nahi hai.")
         active_subscriptions = billing_summary.get("subscriptions") or []
         if active_subscriptions:
             st.markdown("**Active subscriptions**")
