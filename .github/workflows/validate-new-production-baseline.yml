@@ -36,6 +36,11 @@ jobs:
         with:
           version: 3.7.0
 
+      - name: Isolate historical Staging migration chain
+        run: |
+          mv supabase/migrations /tmp/staging-migrations-archive
+          mkdir -p supabase/migrations
+
       - name: Start disposable local Supabase stack
         run: supabase start -x studio,imgproxy,logflare,vector
 
