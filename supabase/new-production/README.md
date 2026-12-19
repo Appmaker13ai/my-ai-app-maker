@@ -69,6 +69,10 @@ The repository default branch `main` is currently behind the Staging release can
 
 The current `app.py` reads/writes `public.user_apps` and calls `stage-customer-app-for-apk`. It does not call `prepare-customer-apk-upload` or query a database table named `my_apps`; its `my_apps` references are Streamlit session-state variables. Therefore the old Production-only empty `my_apps` table and the old-only `prepare-customer-apk-upload` function are not included in the New Production baseline. This decision is based on current source references and should be revisited only if the app flow changes.
 
+## Supabase Free-plan activation gate
+
+At the last live check, Old Production and Staging were `ACTIVE_HEALTHY`, while New Production was `INACTIVE`/paused. The organization is on the Free plan, which currently permits only two active projects. No project was paused, resumed, or otherwise changed. Before applying the baseline, the user must explicitly choose an activation path: upgrade the organization plan, or approve pausing Staging after its tests are complete while keeping Old Production active. Do not pause Old Production or Staging, and do not resume New Production, without that explicit approval.
+
 ## Auth password-protection plan limitation
 
 The Staging security advisor reports leaked-password protection disabled. Supabase's current password-security documentation says this feature is available on Pro Plan and above: https://supabase.com/docs/guides/auth/password-security. The APPORA Supabase organization is currently on the Free plan, so this is a plan limitation rather than a missing SQL migration or a setting this workflow can safely toggle. Do not mark the Auth security warning resolved unless the plan changes and the setting is enabled and rechecked.
