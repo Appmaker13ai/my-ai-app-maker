@@ -22,6 +22,8 @@ The function source also reads Supabase-managed environment variables such as `S
 - The workflows use GitHub's `github.token` for runner callbacks; this is not a separately copied Supabase secret.
 - Production workers must use a dedicated production workflow path and the new Production project URL/ref. Do not change the existing Staging workflows.
 
+If a future GitHub Actions workflow is selected to run Supabase CLI migrations/deployments, it will additionally need a dedicated `SUPABASE_ACCESS_TOKEN` and the New Production `SUPABASE_DB_PASSWORD`. These are deployment credentials, not required by the current Staging worker workflows. Do not add them until a reviewed, manually gated Production deployment workflow exists.
+
 ## Streamlit deployment secrets
 
 The current `app.py` reads:
