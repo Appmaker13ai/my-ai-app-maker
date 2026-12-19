@@ -14,6 +14,17 @@ This folder is a **separate, data-free preparation package** for the new Supabas
 
 The baseline intentionally uses least-privilege customer table grants while retaining the existing row-level security policies. In particular, anonymous table privileges that were broader than the corresponding RLS policies require are not carried into New Production. Only the published roadmap remains anonymously readable.
 
+
+## Credit-policy preservation check
+
+The schema snapshot was also checked against the approved APPORA credit rules:
+
+- New registration welcome grant: 100 Credits.
+- Paid subscription: approved plan Credits plus 100 Bonus Credits.
+- The seven-day renewal carry-forward applies only to eligible subscription/bonus grants.
+- Top-up Credits remain separate: expiry is the active subscription end when one exists, otherwise 24 hours after purchase. The subscription seven-day grace does not extend or carry Top-up Credits.
+- Current plan and top-up pack amounts are embedded in the payment fulfillment function and were checked against the approved launch schedule.
+
 ## Important safety rules
 
 1. **Do not apply this file yet.** New Production must first be resumed and explicitly approved for schema setup.
