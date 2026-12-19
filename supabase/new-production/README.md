@@ -39,6 +39,8 @@ The schema snapshot was also checked against the approved APPORA credit rules:
 5. This is a schema baseline, not a full Supabase project export. Supabase-managed schemas/roles and Auth configuration are expected to exist in a fresh Supabase project. Edge Functions, secrets, GitHub Actions, Streamlit deployment settings, Auth settings, and webhook configuration are separate setup steps.
 6. This file has **not** been applied to New Production and has not been live-tested against an empty database. Review it before any execution.
 
+The additional database catalog review found no custom enums/domains, application views, scheduled `pg_cron` jobs, or tables registered in `supabase_realtime`. No extra cron or Realtime table-registration migration is required by the current Staging state.
+
 ## Verified Staging source status
 
 All 23 deployed Staging Edge Function `index.ts` files were compared byte-for-byte with the corresponding files on `staging/appora-staging`; all 23 matched after the three earlier billing-source reconciliations.
