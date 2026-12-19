@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - staging/appora-staging
+      - release/new-production
     paths:
       - "supabase/new-production/01_schema_baseline.sql"
       - "supabase/new-production/02_post_apply_checks.sql"
       - "supabase/new-production/04_optional_product_roadmap_seed.sql"
+      - "supabase/migrations/**"
       - "supabase/config.toml"
       - ".github/workflows/validate-new-production-baseline.yml"
   workflow_dispatch:
@@ -27,7 +29,6 @@ jobs:
       - name: Checkout Staging branch
         uses: actions/checkout@v4
         with:
-          ref: staging/appora-staging
           persist-credentials: false
 
       - name: Set up Supabase CLI
@@ -37,6 +38,7 @@ jobs:
           version: 3.7.0
 
       - name: Isolate historical Staging migration chain
+        if: github.ref_name == 'staging/appora-staging'
         run: |
           mv supabase/migrations /tmp/staging-migrations-archive
           mkdir -p supabase/migrations
@@ -49,12 +51,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
 
-      - name: Apply clean baseline to disposable local database
+      - name: Apply baseline manually when testing the Staging source branch
+        if: github.ref_name == 'staging/appora-staging'
         env:
           DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: |
           set -euo pipefail
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/01_schema_baseline.sql
+
+      - name: Run post-apply checks and optional roadmap seed
+        env:
+          DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/02_post_apply_checks.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/04_optional_product_roadmap_seed.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/04_optional_product_roadmap_seed.sql
