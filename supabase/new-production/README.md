@@ -6,6 +6,7 @@ This folder is a **separate, data-free preparation package** for the new Supabas
 
 - `01_schema_baseline.sql`: catalog-derived schema baseline from Staging as verified on 19 Dec 2026.
 - `02_post_apply_checks.sql`: read-only object-count, RLS, Storage-bucket, and private-schema permission checks.
+- `03_production_secrets_and_workflows.md`: required secret names and the separate Production workflow plan.
 - 19 application tables across `public` and `appora_private`.
 - 49 PostgreSQL functions, 92 constraints, 59 indexes, 26 RLS policies, and 5 application/auth triggers.
 - The private `customer-apps` Storage bucket configuration and its existing Storage object policies.
