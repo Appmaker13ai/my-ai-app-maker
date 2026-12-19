@@ -1,0 +1,67 @@
+name: Validate New Production schema baseline
+
+on:
+  push:
+    branches:
+      - staging/appora-staging
+    paths:
+      - "supabase/new-production/**"
+      - "supabase/config.toml"
+      - ".github/workflows/validate-new-production-baseline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: staging/appora-staging
+          persist-credentials: false
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start disposable local Supabase stack
+        run: supabase start -x studio,imgproxy,logflare,vector
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Apply clean baseline to disposable local database
+        env:
+          DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/01_schema_baseline.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/02_post_apply_checks.sql
+
+      - name: Assert expected schema object counts
+        env:
+          DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          tables="$(psql "$DB_URL" -Atqc "select count(*) from pg_tables where schemaname in ('public','appora_private')")"
+          functions="$(psql "$DB_URL" -Atqc "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','appora_private')")"
+          rls="$(psql "$DB_URL" -Atqc "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','appora_private') and c.relkind='r' and c.relrowsecurity")"
+          policies="$(psql "$DB_URL" -Atqc "select count(*) from pg_policies where schemaname in ('public','appora_private','storage')")"
+          triggers="$(psql "$DB_URL" -Atqc "select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('public','appora_private','auth')")"
+          test "$tables" = "19"
+          test "$functions" = "49"
+          test "$rls" = "19"
+          test "$policies" = "26"
+          test "$triggers" = "5"
+          echo "PASS: tables=$tables functions=$functions rls=$rls policies=$policies triggers=$triggers"
+
+      - name: Stop disposable local Supabase stack
+        if: always()
+        run: supabase stop --no-backup
