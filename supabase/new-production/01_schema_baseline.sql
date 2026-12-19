@@ -10,6 +10,7 @@ CREATE SCHEMA IF NOT EXISTS appora_private;
 REVOKE ALL ON SCHEMA appora_private FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA appora_private TO service_role;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TABLE "appora_private"."ai_credit_reservations" (
   "request_id" uuid NOT NULL,
