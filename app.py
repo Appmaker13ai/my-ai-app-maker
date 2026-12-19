@@ -823,16 +823,18 @@ def render_razorpay_test_checkout(order, access_token, customer_email):
         "edit_html": "HTML app edit",
         "edit_apk": "Android APK edit",
         "topup_mini": "Legacy Mini top-up — 20 credits",
-        "topup_29": "₹29 top-up — 50 credits",
-        "topup_49": "₹49 top-up — 100 credits",
-        "topup_starter": "Starter top-up — 50 credits",
+        "topup_29": "Legacy ₹29 top-up — 50 credits",
+        "topup_49": "Legacy ₹49 top-up — 100 credits",
+        "topup_99": "₹99 top-up — 200 credits",
+        "topup_199": "₹199 top-up — 500 credits",
+        "topup_starter": "Legacy Starter top-up — 50 credits",
         "topup_smart": "Smart top-up — 100 credits",
-        "monthly_basic": "Monthly Basic — 300 + 20 bonus credits",
-        "monthly_pro": "Monthly Pro — 800 + 50 bonus credits",
-        "monthly_business": "Monthly Business — 2,000 + 100 bonus credits",
-        "yearly_basic": "Yearly Basic — 3,600 + 100 bonus credits",
-        "yearly_pro": "Yearly Pro — 9,600 + 100 bonus credits",
-        "yearly_business": "Yearly Business — 24,000 + 100 bonus credits",
+        "monthly_basic": "Monthly Basic — 800 credits",
+        "monthly_pro": "Monthly Pro — 1,700 credits",
+        "monthly_business": "Monthly Business — 3,500 credits",
+        "yearly_basic": "Yearly Basic — 3,000 credits",
+        "yearly_pro": "Yearly Pro — 6,500 credits",
+        "yearly_business": "Yearly Business — 16,000 credits",
     }
     product_name = product_names.get(order.get("product_code"), "APPORA purchase")
     amount_rupees = int(order["amount"]) / 100
@@ -2575,20 +2577,20 @@ else:
         st.rerun()
 
     product_choices = {
-        "topup_29": "₹29 top-up — 50 credits",
-        "topup_49": "₹49 top-up — 100 credits",
-        "monthly_basic": "Monthly Basic — 300 + 20 bonus — ₹99",
-        "monthly_pro": "Monthly Pro — 800 + 50 bonus — ₹199",
-        "monthly_business": "Monthly Business — 2,000 + 100 bonus — ₹399",
-        "yearly_basic": "Yearly Basic — 3,600 + 100 bonus — ₹999",
-        "yearly_pro": "Yearly Pro — 9,600 + 100 bonus — ₹1,999",
-        "yearly_business": "Yearly Business — 24,000 + 100 bonus — ₹3,999",
+        "topup_99": "₹99 top-up — 200 Credits",
+        "topup_199": "₹199 top-up — 500 Credits",
+        "monthly_basic": "Monthly Basic — 800 Credits — ₹249/month",
+        "monthly_pro": "Monthly Pro — 1,700 Credits — ₹499/month",
+        "monthly_business": "Monthly Business — 3,500 Credits — ₹999/month",
+        "yearly_basic": "Yearly Basic — 3,000 Credits — ₹999/year",
+        "yearly_pro": "Yearly Pro — 6,500 Credits — ₹1,999/year",
+        "yearly_business": "Yearly Business — 16,000 Credits — ₹4,999/year",
     }
     selected_product = st.selectbox(
         "Choose a Staging test product",
         options=list(product_choices),
         format_func=lambda code: product_choices[code],
-        key="appora_billing_product",
+        key="appora_billing_product_v2",
     )
     selected_app_id = None
     # App HTML/APK purchases and paid edit packs have been retired.
@@ -2636,10 +2638,10 @@ else:
                 except Exception as error:
                     st.error(f"Configuration check failed: {error}")
 
-            if st.button("Create ₹29 Top-up Test Order", key="appora_create_razorpay_test_order"):
+            if st.button("Create ₹99 Top-up Test Order", key="appora_create_razorpay_test_order"):
                 try:
                     test_order = create_razorpay_test_order(
-                        "topup_29",
+                        "topup_99",
                         st.session_state.access_token
                     )
                     st.session_state["appora_pending_test_order"] = test_order
