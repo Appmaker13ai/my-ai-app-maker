@@ -63,8 +63,8 @@ with st.expander("Credit top-up packs", expanded=True):
     st.markdown("""
     | Pack | Credits | Price |
     |---|---:|---:|
-    | ₹29 Pack | 50 | ₹29 |
-    | ₹49 Pack | 100 | ₹49 |
+    | ₹99 Pack | 200 | ₹99 |
+    | ₹199 Pack | 500 | ₹199 |
     """)
     st.caption(
         "Top-up validity: with an active Monthly or Yearly subscription, "
@@ -74,25 +74,25 @@ with st.expander("Credit top-up packs", expanded=True):
 
 with st.expander("Monthly subscriptions", expanded=False):
     st.markdown("""
-    | Plan | Price/month | Regular credits | Bonus credits |
+    | Plan | Price/month | Credits |
     |---|---:|---:|---:|
-    | Basic | ₹99 | 300 | 20 |
-    | Pro | ₹199 | 800 | 50 |
-    | Business | ₹399 | 2,000 | 100 |
+    | Basic | ₹249 | 800 |
+    | Pro | ₹499 | 1,700 |
+    | Business | ₹999 | 3,500 |
     """)
 
 with st.expander("Yearly subscriptions", expanded=False):
     st.markdown("""
-    | Plan | Price/year | Regular credits | Bonus credits |
+    | Plan | Price/year | Credits |
     |---|---:|---:|---:|
-    | Basic | ₹999 | 3,600 | 100 |
-    | Pro | ₹1,999 | 9,600 | 100 |
-    | Business | ₹3,999 | 24,000 | 100 |
+    | Basic | ₹999 | 3,000 |
+    | Pro | ₹1,999 | 6,500 |
+    | Business | ₹4,999 | 16,000 |
     """)
 
 st.info(
-    "Pricing display only: online payment, automatic credit grants, and "
-    "subscription activation are not enabled yet. Do not make a payment here."
+    "Yeh APPORA AI ke approved launch prices hain. Customer payment checkout "
+    "is Staging interface mein abhi enabled nahi hai; abhi yahan payment na karein."
 )
 
 
