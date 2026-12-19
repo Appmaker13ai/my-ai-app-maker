@@ -54,7 +54,8 @@ def transient(error):
 
 def main():
     job = post("claim-ai-generation", {"job_id": JOB_ID})
-    client = genai.Client(api_key=GEMINI_API_KEY)
+    from google.genai import types
+    client = genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=480000))
     response = None
     for attempt in range(2):
         try:
@@ -69,7 +70,56 @@ def main():
                 time.sleep(8)
                 continue
             raise
-    html = extract_html(getattr(response, "text", ""))
+
+    # Gemini 3.8 Flash has a hard per-response ceiling of 65,536 output tokens.
+    # If HTML is cut off at that ceiling, continue from the exact model response.
+    # Each continuation is billed, so aggregate all provider usage before settlement.
+    total_prompt = total_candidate = total_thinking = 0
+    response_text = ""
+    continuation_count = 0
+    while True:
+        usage = getattr(response, "usage_metadata", None)
+        if usage is None:
+            raise RuntimeError("provider_usage_metadata_missing")
+        total_prompt += int(getattr(usage, "prompt_token_count", 0) or 0)
+        total_candidate += int(getattr(usage, "candidates_token_count", 0) or 0)
+        total_thinking += int(getattr(usage, "thoughts_token_count", 0) or 0)
+        candidates = getattr(response, "candidates", None) or []
+        finish = str(getattr(candidates[0], "finish_reason", "UNKNOWN")).split(".")[-1].upper() if candidates else "NO_CANDIDATE"
+        response_text += getattr(response, "text", "") or ""
+        print(
+            f"AI_GENERATION_DIAGNOSTICS part={continuation_count + 1} finish_reason={finish} "
+            f"prompt_tokens={total_prompt} candidate_tokens={total_candidate} "
+            f"thinking_tokens={total_thinking} response_chars={len(response_text)}",
+            flush=True,
+        )
+        try:
+            html = extract_html(response_text)
+            break
+        except RuntimeError as exc:
+            if str(exc) != "incomplete_html_response":
+                raise
+            if finish != "MAX_TOKENS":
+                raise
+            if continuation_count >= 3:
+                raise RuntimeError("output_token_limit_reached")
+            if not candidates or getattr(candidates[0], "content", None) is None:
+                raise RuntimeError("continuation_context_missing")
+            continuation_count += 1
+            response = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=[
+                    candidates[0].content,
+                    "Continue the exact HTML document from the precise point where the previous response stopped. "
+                    "Do not repeat any earlier content. Output only the remaining raw HTML, with no Markdown fences "
+                    "or explanation. Finish the document with closing body and html tags.",
+                ],
+                config={"max_output_tokens": 65536},
+            )
+
+    prompt_tokens = total_prompt
+    candidate_tokens = total_candidate
+    thinking_tokens = total_thinking
     html = inject_appora_cloud_support(
         html,
         job["appora_app_id"],
@@ -77,39 +127,24 @@ def main():
         supabase_url=job["supabase_url"],
         publishable_key=job["supabase_publishable_key"],
     )
-    usage = getattr(response, "usage_metadata", None)
-    if usage is None:
-        # Missing provider usage metadata: charge the original estimate (half of the 2x safety reserve),
-        # rather than charging the customer for the unused safety buffer.
-        actual = max(1, int(job["reserved_credits"]) // 2)
-        details = {
-            "model_id": "gemini-3.8-flash",
-            "pricing_version": "usage-metadata-missing-full-reservation",
-            "usage_metadata_missing": True,
-        }
-    else:
-        prompt_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
-        candidate_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
-        thinking_tokens = int(getattr(usage, "thoughts_token_count", 0) or 0)
-        quote = price_usage(prompt_tokens, candidate_tokens, thinking_tokens)
-        actual = int(quote["credits_to_charge"])
-        details = {
-            "model_id": quote["model_id"],
-            "pricing_version": quote["pricing_version"],
-            "prompt_tokens": prompt_tokens,
-            "candidate_tokens": candidate_tokens,
-            "thinking_tokens": thinking_tokens,
-            "provider_cost_usd": str(quote["provider_cost_usd"]),
-            "provider_cost_inr": str(quote["provider_cost_inr"]),
-            "gross_margin": str(quote["gross_margin"]),
-        }
-    if actual > int(job["reserved_credits"]):
-        raise RuntimeError("actual_usage_exceeded_reservation")
-    details.update({
+    quote = price_usage(prompt_tokens, candidate_tokens, thinking_tokens)
+    actual = int(quote["credits_to_charge"])
+    details = {
+        "model_id": quote["model_id"],
+        "pricing_version": quote["pricing_version"],
+        "prompt_tokens": prompt_tokens,
+        "candidate_tokens": candidate_tokens,
+        "thinking_tokens": thinking_tokens,
+        "provider_cost_usd": str(quote["provider_cost_usd"]),
+        "provider_cost_inr": str(quote["provider_cost_inr"]),
+        "gross_margin": str(quote["gross_margin"]),
         "user_id": job["user_id"],
         "appora_app_id": job["appora_app_id"],
         "operation_type": "generate",
-    })
+        "continuation_count": continuation_count,
+    }
+    if actual > int(job["reserved_credits"]):
+        raise RuntimeError("actual_usage_exceeded_reservation")
     result = post("complete-ai-generation", {
         "job_id": JOB_ID,
         "html_content": html,
@@ -119,6 +154,7 @@ def main():
     if not result.get("ok") or not result.get("app_id"):
         raise RuntimeError("atomic_app_save_or_credit_settlement_not_confirmed")
     print("APPORA AI generation completed and saved. Job status: succeeded.")
+
 
 if __name__ == "__main__":
     try:
