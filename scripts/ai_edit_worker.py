@@ -77,9 +77,12 @@ def main():
     config={"max_output_tokens":65536}
    )
  p,c,t=total_p,total_c,total_t
+ # Re-attach APPORA-owned integrations before validating them. Gemini may omit
+ # these markers while rewriting the page; the deterministic injector restores
+ # the supported cloud/auth bridge without trusting model-generated integration code.
+ html=inject_appora_cloud_support(html,job["appora_app_id"],job["app_name"],supabase_url=job["supabase_url"],publishable_key=job["supabase_publishable_key"])
  if "window.APPORA.auth" in job["original_html"] and "window.APPORA.auth" not in html:raise RuntimeError("appora_auth_integration_missing")
  if "window.APPORA.data" in job["original_html"] and "window.APPORA.data" not in html:raise RuntimeError("appora_cloud_integration_missing")
- html=inject_appora_cloud_support(html,job["appora_app_id"],job["app_name"],supabase_url=job["supabase_url"],publishable_key=job["supabase_publishable_key"])
  q=price_usage(p,c,t);actual=int(q["credits_to_charge"])
  if actual>int(job["reserved_credits"]):raise RuntimeError("actual_usage_exceeded_reservation")
  details={"model_id":q["model_id"],"pricing_version":q["pricing_version"],"prompt_tokens":p,"candidate_tokens":c,"thinking_tokens":t,"provider_cost_usd":str(q["provider_cost_usd"]),"provider_cost_inr":str(q["provider_cost_inr"]),"gross_margin":str(q["gross_margin"]),"operation_type":"edit","appora_app_id":job["appora_app_id"]}
