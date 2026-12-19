@@ -53,6 +53,10 @@ Do not copy Staging Test Mode credentials. When Production setup is approved, co
 
 Supabase-provided project keys such as the service-role and publishable/anon keys must be obtained from the new project; never reuse Staging keys. Razorpay Live credentials and webhook configuration are a separate go-live gate and must not be assumed ready.
 
+## Old Production-only object review
+
+The current `app.py` reads/writes `public.user_apps` and calls `stage-customer-app-for-apk`. It does not call `prepare-customer-apk-upload` or query a database table named `my_apps`; its `my_apps` references are Streamlit session-state variables. Therefore the old Production-only empty `my_apps` table and the old-only `prepare-customer-apk-upload` function are not included in the New Production baseline. This decision is based on current source references and should be revisited only if the app flow changes.
+
 ## Remaining gates before Production setup
 
 - Finish reconciliation of the 15 applied Staging migration changes that do not have a directly matching source migration file.
