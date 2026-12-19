@@ -2530,13 +2530,39 @@ else:
         else:
             st.caption("Abhi koi Credits transaction history available nahi hai.")
         active_subscriptions = billing_summary.get("subscriptions") or []
+        latest_subscription = billing_summary.get("latest_subscription") or {}
         if active_subscriptions:
             st.markdown("**Active subscriptions**")
             for subscription in active_subscriptions:
                 end_date = str(subscription.get("ends_at", ""))[:10]
                 st.write(f"- {subscription.get('plan_code', '').replace('_', ' ').title()} — valid until {end_date}")
+            st.info(
+                "Plan expiry se pehle renew karne par naya plan aur 100 Bonus Credits milenge. "
+                "Expiry ke baad bhi 7 din ka grace period rahega: is dauran renew karne par "
+                "bache hue eligible Plan/Bonus Credits naye plan me carry forward honge aur "
+                "100 Bonus Credits dobara milenge. Top-up Credits par ye carry-forward rule lagu nahi hai."
+            )
+        elif latest_subscription:
+            latest_end = str(latest_subscription.get("ends_at") or "")[:10]
+            grace_deadline = str(latest_subscription.get("grace_deadline") or "")[:10]
+            if latest_subscription.get("grace_active"):
+                st.warning(
+                    f"Aapka {latest_subscription.get('plan_code', '').replace('_', ' ').title()} plan {latest_end} ko expire ho gaya. "
+                    f"7-day renewal grace period {grace_deadline} tak hai. Is deadline se pehle renew karein: "
+                    "bache hue eligible Plan/Bonus Credits carry forward honge aur naye plan ke saath 100 Bonus Credits milenge. "
+                    "Top-up Credits is rule me shamil nahi hain."
+                )
+            else:
+                st.warning(
+                    f"Aapka pichhla subscription {latest_end} ko expire ho gaya aur 7-day renewal grace period khatam ho chuka hai. "
+                    "Pichhle Plan/Bonus Credits expire ho gaye. Ab naya plan lene par uske plan Credits ke saath 100 Bonus Credits milenge. "
+                    "Top-up Credits ki alag validity policy lagu rahegi."
+                )
         else:
-            st.caption("No active subscription.")
+            st.caption(
+                "Abhi koi subscription active nahi hai. Naya paid subscription lene par plan Credits ke saath "
+                "100 Bonus Credits milenge. Registration ke 100 Welcome Credits alag hain."
+            )
         customer_entitlements = billing_summary.get("entitlements") or []
         if customer_entitlements:
             st.markdown("**Purchased app access / edit packs**")
