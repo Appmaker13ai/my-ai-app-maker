@@ -32,7 +32,7 @@ def main():
  client=genai.Client(api_key=API,http_options=types.HttpOptions(timeout=480000));response=None
  for attempt in range(2):
   try:
-   response=client.models.generate_content(model="gemini-3.8-flash",contents=job["prompt"],config={"max_output_tokens":32768})
+   response=client.models.generate_content(model="gemini-3.8-flash",contents=job["prompt"],config={"max_output_tokens":65536})
    break
   except Exception as e:
    msg=str(e).lower()
@@ -74,7 +74,7 @@ def main():
      "Do not repeat any earlier content. Output only the remaining raw HTML, with no Markdown fences "
      "or explanation. Finish the document with closing body and html tags."
     ],
-    config={"max_output_tokens":32768}
+    config={"max_output_tokens":65536}
    )
  p,c,t=total_p,total_c,total_t
  if "window.APPORA.auth" in job["original_html"] and "window.APPORA.auth" not in html:raise RuntimeError("appora_auth_integration_missing")
