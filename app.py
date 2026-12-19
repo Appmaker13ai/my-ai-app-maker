@@ -365,6 +365,54 @@ def call_ai_credit_billing(action, request_id, user_id, **payload):
 
 
 
+class InsufficientCreditsError(RuntimeError):
+    """Structured server-confirmed quote when an AI reservation cannot be funded."""
+    def __init__(self, operation, required_credits, available_credits):
+        self.operation = str(operation)
+        self.required_credits = max(0, int(required_credits or 0))
+        self.available_credits = max(0, int(available_credits or 0))
+        self.shortfall = max(0, self.required_credits - self.available_credits)
+        super().__init__(f"{self.operation} ke liye paryapt Credits nahi hain.")
+
+
+def render_insufficient_credits(error):
+    """Show the server-confirmed minimum balance and a suitable launch package."""
+    st.warning(f"{error.operation} abhi start nahi hui, kyunki Credits kam hain.")
+    required_col, available_col, shortfall_col = st.columns(3)
+    required_col.metric("Required Credits", f"{error.required_credits:,}")
+    available_col.metric("Available Credits", f"{error.available_credits:,}")
+    shortfall_col.metric("Additional Credits Needed", f"{error.shortfall:,}")
+    st.caption(
+        "Required Credits mein existing 2× estimated reservation rule included hai. "
+        "Yeh estimate hai; final charge verified AI token usage ke hisaab se hi hoga."
+    )
+    packages = [
+        ("₹99 Top-up", 200, "₹99"),
+        ("₹199 Top-up", 500, "₹199"),
+        ("Basic Monthly", 800, "₹249/month"),
+        ("Pro Monthly", 1700, "₹499/month"),
+        ("Basic Yearly", 3000, "₹999/year"),
+        ("Business Monthly", 3500, "₹999/month"),
+        ("Pro Yearly", 6500, "₹1,999/year"),
+        ("Business Yearly", 16000, "₹4,999/year"),
+    ]
+    suitable = next((item for item in packages if item[1] >= error.shortfall), None)
+    if suitable:
+        st.info(
+            f"Single purchase mein shortfall cover karne wala smallest Credits option: "
+            f"**{suitable[0]} — {suitable[1]:,} Credits ({suitable[2]})**."
+        )
+    else:
+        st.info(
+            "Is requirement ke liye ek single listed package kaafi nahi hoga; "
+            "multiple top-ups/plans combine karne honge."
+        )
+    st.caption(
+        "Checkout is Staging interface mein abhi disabled hai. Customer ko purchase se pehle "
+        "Billing & Credits section mein current balance refresh karna chahiye."
+    )
+
+
 def queue_ai_generation_job(payload):
     """Create a durable server-side job; Gemini generation runs in GitHub Actions."""
     response = requests.post(
@@ -382,7 +430,10 @@ def queue_ai_generation_job(payload):
     except Exception:
         result = {}
     if response.status_code == 402:
-        raise RuntimeError("AI generation ke liye paryapt Credits nahi hain.")
+        raise InsufficientCreditsError(
+            "AI app generation", result.get("required_credits") or payload.get("reserved_credits"),
+            result.get("available_credits", result.get("balance", 0))
+        )
     if not response.ok or not result.get("ok"):
         raise RuntimeError(result.get("error") or "AI generation job queue nahi ho saki.")
     return result
@@ -430,7 +481,10 @@ def queue_ai_edit_job(payload):
     except Exception:
         result = {}
     if response.status_code == 402:
-        raise RuntimeError("AI Edit ke liye paryapt Credits nahi hain.")
+        raise InsufficientCreditsError(
+            "AI Edit", result.get("required_credits") or payload.get("reserved_credits"),
+            result.get("available_credits", result.get("balance", 0))
+        )
     if response.status_code == 409 and result.get("reason") == "ai_operation_in_progress":
         raise AIOperationInProgressError(
             "Another AI task is already running. Please wait until it finishes or fails."
@@ -2761,6 +2815,8 @@ Mandatory APPORA login and cloud-data requirements:
                     st.session_state["appora_generation_job_status"] = queued.get("status", "queued")
                     st.info("Aapka app background mein banne ke liye queue ho gaya hai. Browser refresh karne par bhi generation chalti rahegi.")
                     st.rerun()
+                except InsufficientCreditsError as error:
+                    render_insufficient_credits(error)
                 except Exception as error:
                     st.error(f"Generation request start nahi ho saki: {error}")
     
@@ -3040,6 +3096,10 @@ Task:
                         # No job/credit reservation was created, so do not count a failure.
                         count_edit_failure = False
                         st.info(str(e))
+                    elif isinstance(e, InsufficientCreditsError):
+                        # Insufficient Credits is a purchase/balance issue, not an AI edit failure.
+                        count_edit_failure = False
+                        render_insufficient_credits(e)
                     else:
                         # Keep technical diagnostics in server logs only; never expose
                         # Gemini/provider internals or HTML snippets to customers.
