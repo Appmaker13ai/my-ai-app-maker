@@ -43,6 +43,10 @@ The additional database catalog review found no custom enums/domains, applicatio
 
 A disposable local Supabase run also confirmed the legacy migration directory cannot be replayed as-is: local startup stopped at the second `002` migration because the migration version already existed. The baseline-validation workflow now temporarily isolates that legacy folder in its disposable runner and tests the clean baseline independently. No hosted project was involved.
 
+## Local migration validation result
+
+<badge>PASS</badge> GitHub Actions run [50495823511](https://github.com/apporaai/appora-ai/actions/runs/50495823511) validated the `release/new-production` branch using a disposable local Supabase stack. The single CLI migration applied successfully; all expected object-count assertions passed; the optional roadmap seed was applied twice and remained at eight rows; and the local stack was stopped successfully. No hosted Supabase project was changed.
+
 ## Verified Staging source status
 
 All 23 deployed Staging Edge Function `index.ts` files were compared byte-for-byte with the corresponding files on `staging/appora-staging`; all 23 matched after the three earlier billing-source reconciliations.
