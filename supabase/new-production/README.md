@@ -41,6 +41,8 @@ The schema snapshot was also checked against the approved APPORA credit rules:
 
 The additional database catalog review found no custom enums/domains, application views, scheduled `pg_cron` jobs, or tables registered in `supabase_realtime`. No extra cron or Realtime table-registration migration is required by the current Staging state.
 
+A disposable local Supabase run also confirmed the legacy migration directory cannot be replayed as-is: local startup stopped at the second `002` migration because the migration version already existed. The baseline-validation workflow now temporarily isolates that legacy folder in its disposable runner and tests the clean baseline independently. No hosted project was involved.
+
 ## Verified Staging source status
 
 All 23 deployed Staging Edge Function `index.ts` files were compared byte-for-byte with the corresponding files on `staging/appora-staging`; all 23 matched after the three earlier billing-source reconciliations.
