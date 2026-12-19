@@ -12,6 +12,7 @@ This branch has exactly one active Supabase CLI migration: `supabase/migrations/
 - `02_post_apply_checks.sql`: read-only object-count, RLS, Storage-bucket, and private-schema permission checks.
 - `03_production_secrets_and_workflows.md`: required secret names and the separate Production workflow plan.
 - `04_optional_product_roadmap_seed.sql`: optional non-customer product content, not included in the schema baseline and not applied.
+- `05_staging_audit_report.md`: consolidated findings, validation evidence, and remaining release gates.
 - 19 application tables across `public` and `appora_private`.
 - 49 PostgreSQL functions, 92 constraints, 59 indexes, 26 RLS policies, and 5 application/auth triggers.
 - The private `customer-apps` Storage bucket configuration and its existing Storage object policies.
