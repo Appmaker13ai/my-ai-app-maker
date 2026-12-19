@@ -5,13 +5,19 @@ on:
     branches:
       - staging/appora-staging
     paths:
-      - "supabase/new-production/**"
+      - "supabase/new-production/01_schema_baseline.sql"
+      - "supabase/new-production/02_post_apply_checks.sql"
+      - "supabase/new-production/04_optional_product_roadmap_seed.sql"
       - "supabase/config.toml"
       - ".github/workflows/validate-new-production-baseline.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: new-production-baseline-validation
+  cancel-in-progress: true
 
 jobs:
   validate-baseline:
@@ -45,6 +51,8 @@ jobs:
           set -euo pipefail
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/01_schema_baseline.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/02_post_apply_checks.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/04_optional_product_roadmap_seed.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/new-production/04_optional_product_roadmap_seed.sql
 
       - name: Assert expected schema object counts
         env:
@@ -56,12 +64,14 @@ jobs:
           rls="$(psql "$DB_URL" -Atqc "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','appora_private') and c.relkind='r' and c.relrowsecurity")"
           policies="$(psql "$DB_URL" -Atqc "select count(*) from pg_policies where schemaname in ('public','appora_private','storage')")"
           triggers="$(psql "$DB_URL" -Atqc "select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('public','appora_private','auth')")"
+          roadmap="$(psql "$DB_URL" -Atqc "select count(*) from public.product_roadmap")"
           test "$tables" = "19"
           test "$functions" = "49"
           test "$rls" = "19"
           test "$policies" = "26"
           test "$triggers" = "5"
-          echo "PASS: tables=$tables functions=$functions rls=$rls policies=$policies triggers=$triggers"
+          test "$roadmap" = "8"
+          echo "PASS: tables=$tables functions=$functions rls=$rls policies=$policies triggers=$triggers roadmap=$roadmap"
 
       - name: Stop disposable local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
