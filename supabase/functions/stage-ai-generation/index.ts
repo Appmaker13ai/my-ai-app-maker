@@ -30,7 +30,16 @@ Deno.serve(async(req:Request)=>{
   if(createError)throw createError;
   if(!created?.ok){
     const insufficient=created?.reason==="insufficient_credits";
-    return json({error:insufficient?"Not enough Credits for this generation.":"Unable to reserve Credits safely.",reason:created?.reason,balance:created?.balance},insufficient?402:409);
+    const busy=created?.reason==="ai_operation_in_progress";
+    const available=Number(created?.balance??0);
+    return json({
+      error:busy?"Another AI task is already running. Please wait until it finishes or fails.":insufficient?"Not enough Credits for this generation.":"Unable to reserve Credits safely.",
+      reason:created?.reason,
+      required_credits:insufficient?b.reserved_credits:undefined,
+      available_credits:insufficient?available:undefined,
+      shortfall:insufficient?Math.max(0,b.reserved_credits-available):undefined,
+      balance:created?.balance
+    },busy?409:insufficient?402:409);
   }
   const jobId=created.job_id;
   const {data:job,error:jobError}=await admin.from("ai_generation_jobs").select("id,status,github_run_id").eq("id",jobId).eq("user_id",userData.user.id).maybeSingle();
