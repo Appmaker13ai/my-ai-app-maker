@@ -73,6 +73,8 @@ At the last live check, Old Production and Staging were `ACTIVE_HEALTHY`, while 
 
 The Staging security advisor reports leaked-password protection disabled. Supabase's current password-security documentation says this feature is available on Pro Plan and above: https://supabase.com/docs/guides/auth/password-security. The APPORA Supabase organization is currently on the Free plan, so this is a plan limitation rather than a missing SQL migration or a setting this workflow can safely toggle. Do not mark the Auth security warning resolved unless the plan changes and the setting is enabled and rechecked.
 
+The notification mark-as-read path is also aligned at source/database level: `app.py` updates only `read_at` for the signed-in user's own notification; Staging confirms `authenticated` has no table-wide UPDATE and no UPDATE on other columns, but does have UPDATE on `read_at`. The final customer-side button click remains unconfirmed.
+
 ## Remaining gates before Production setup
 
 - Finish reconciliation of the 15 applied Staging migration changes that do not have a directly matching source migration file.
