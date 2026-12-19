@@ -37,6 +37,7 @@ st.text(
 # -------------------------------
 
 st.subheader("APPORA AI Pricing")
+st.caption("Har naye customer account ko registration par ek baar 100 Free Welcome Credits milenge. Subscription zaroori nahi; AI Generate/Edit ke liye existing 2x estimated Credits reservation rule lagu rahega.")
 st.caption(
     "HTML download free hai. Har naya Android APK build ya rebuild 100 Credits ka hai. "
     "Successfully built APK ko dobara download karna free hai."
