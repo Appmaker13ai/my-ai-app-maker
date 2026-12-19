@@ -23,6 +23,9 @@ def extract_html(value):
  for p in (r"<head\b",r"<body\b",r"</body\s*>",r"</html\s*>\s*$"):
   if not re.search(p,html,re.I):raise RuntimeError("invalid_html_document")
  return html
+def enum_label(value):
+ if value is None:return "UNKNOWN"
+ return str(getattr(value,"name",None) or value).split(".")[-1].upper()[:40]
 def main():
  job=post({"action":"claim","job_id":JOB_ID})
  # Bound each Gemini attempt so a slow provider cannot consume the full runner lifetime.
@@ -35,13 +38,22 @@ def main():
    msg=str(e).lower()
    if attempt==0 and any(x in msg for x in ("429","503","502","500","timeout","temporarily unavailable","resource_exhausted")):time.sleep(8);continue
    raise
- html=extract_html(getattr(response,"text",""))
- if "window.APPORA.auth" in job["original_html"] and "window.APPORA.auth" not in html:raise RuntimeError("appora_auth_integration_missing")
- if "window.APPORA.data" in job["original_html"] and "window.APPORA.data" not in html:raise RuntimeError("appora_cloud_integration_missing")
- html=inject_appora_cloud_support(html,job["appora_app_id"],job["app_name"],supabase_url=job["supabase_url"],publishable_key=job["supabase_publishable_key"])
  usage=getattr(response,"usage_metadata",None)
  if usage is None:raise RuntimeError("provider_usage_metadata_missing")
  p=int(getattr(usage,"prompt_token_count",0) or 0);c=int(getattr(usage,"candidates_token_count",0) or 0);t=int(getattr(usage,"thoughts_token_count",0) or 0)
+ candidates=getattr(response,"candidates",None) or []
+ finish=enum_label(getattr(candidates[0],"finish_reason",None)) if candidates else "NO_CANDIDATE"
+ response_text=getattr(response,"text","") or ""
+ print(f"AI_EDIT_DIAGNOSTICS finish_reason={finish} prompt_tokens={p} candidate_tokens={c} thinking_tokens={t} response_chars={len(response_text)}",flush=True)
+ try:
+  html=extract_html(response_text)
+ except RuntimeError as e:
+  if str(e)=="incomplete_html_response" and "MAX_TOKENS" in finish:
+   raise RuntimeError("output_token_limit_reached")
+  raise
+ if "window.APPORA.auth" in job["original_html"] and "window.APPORA.auth" not in html:raise RuntimeError("appora_auth_integration_missing")
+ if "window.APPORA.data" in job["original_html"] and "window.APPORA.data" not in html:raise RuntimeError("appora_cloud_integration_missing")
+ html=inject_appora_cloud_support(html,job["appora_app_id"],job["app_name"],supabase_url=job["supabase_url"],publishable_key=job["supabase_publishable_key"])
  q=price_usage(p,c,t);actual=int(q["credits_to_charge"])
  if actual>int(job["reserved_credits"]):raise RuntimeError("actual_usage_exceeded_reservation")
  details={"model_id":q["model_id"],"pricing_version":q["pricing_version"],"prompt_tokens":p,"candidate_tokens":c,"thinking_tokens":t,"provider_cost_usd":str(q["provider_cost_usd"]),"provider_cost_inr":str(q["provider_cost_inr"]),"gross_margin":str(q["gross_margin"]),"operation_type":"edit","appora_app_id":job["appora_app_id"]}
@@ -51,7 +63,8 @@ def main():
 if __name__=="__main__":
  try:main()
  except Exception as e:
-  code="provider_temporary_failure" if any(x in str(e).lower() for x in ("429","503","502","500","timeout","temporarily unavailable")) else str(e).split(":")[0][:80]
+  msg=str(e).lower()
+  code="provider_temporary_failure" if any(x in msg for x in ("429","503","502","500","timeout","temporarily unavailable")) else str(e).split(":")[0][:80]
   try:post({"action":"fail","job_id":JOB_ID,"error_code":code})
   except Exception:pass
-  print("APPORA AI Edit failed safely:",type(e).__name__,str(e)[:120]);sys.exit(1)
+  print("APPORA AI Edit failed safely; diagnostic_code="+code,flush=True);sys.exit(1)
