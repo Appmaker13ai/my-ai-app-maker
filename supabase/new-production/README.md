@@ -7,6 +7,7 @@ This folder is a **separate, data-free preparation package** for the new Supabas
 - `01_schema_baseline.sql`: catalog-derived schema baseline from Staging as verified on 19 Dec 2026.
 - `02_post_apply_checks.sql`: read-only object-count, RLS, Storage-bucket, and private-schema permission checks.
 - `03_production_secrets_and_workflows.md`: required secret names and the separate Production workflow plan.
+- `04_optional_product_roadmap_seed.sql`: optional non-customer product content, not included in the schema baseline and not applied.
 - 19 application tables across `public` and `appora_private`.
 - 49 PostgreSQL functions, 92 constraints, 59 indexes, 26 RLS policies, and 5 application/auth triggers.
 - The private `customer-apps` Storage bucket configuration and its existing Storage object policies.
@@ -14,6 +15,10 @@ This folder is a **separate, data-free preparation package** for the new Supabas
 
 The baseline intentionally uses least-privilege customer table grants while retaining the existing row-level security policies. In particular, anonymous table privileges that were broader than the corresponding RLS policies require are not carried into New Production. Only the published roadmap remains anonymously readable.
 
+
+## Optional product content
+
+The eight public `product_roadmap` entries in Old Production and Staging were compared read-only and match exactly. They are product configuration, not customer records. An optional idempotent seed file is included separately; it is not part of the baseline and has not been applied. Review the roadmap statuses/descriptions before deciding whether to seed them into New Production.
 
 ## Credit-policy preservation check
 
