@@ -38,19 +38,45 @@ def main():
    msg=str(e).lower()
    if attempt==0 and any(x in msg for x in ("429","503","502","500","timeout","temporarily unavailable","resource_exhausted")):time.sleep(8);continue
    raise
- usage=getattr(response,"usage_metadata",None)
- if usage is None:raise RuntimeError("provider_usage_metadata_missing")
- p=int(getattr(usage,"prompt_token_count",0) or 0);c=int(getattr(usage,"candidates_token_count",0) or 0);t=int(getattr(usage,"thoughts_token_count",0) or 0)
- candidates=getattr(response,"candidates",None) or []
- finish=enum_label(getattr(candidates[0],"finish_reason",None)) if candidates else "NO_CANDIDATE"
- response_text=getattr(response,"text","") or ""
- print(f"AI_EDIT_DIAGNOSTICS finish_reason={finish} prompt_tokens={p} candidate_tokens={c} thinking_tokens={t} response_chars={len(response_text)}",flush=True)
- try:
-  html=extract_html(response_text)
- except RuntimeError as e:
-  if str(e)=="incomplete_html_response" and "MAX_TOKENS" in finish:
-   raise RuntimeError("output_token_limit_reached")
-  raise
+ # Continue only when Gemini explicitly reports MAX_TOKENS. Keep every provider response
+ # in the conversation so the model can continue from the exact cutoff. Aggregate usage
+ # across all calls because every continuation is billable.
+ total_p=total_c=total_t=0
+ response_text=""
+ finish="UNKNOWN"
+ continuation_count=0
+ while True:
+  usage=getattr(response,"usage_metadata",None)
+  if usage is None:raise RuntimeError("provider_usage_metadata_missing")
+  total_p+=int(getattr(usage,"prompt_token_count",0) or 0)
+  total_c+=int(getattr(usage,"candidates_token_count",0) or 0)
+  total_t+=int(getattr(usage,"thoughts_token_count",0) or 0)
+  candidates=getattr(response,"candidates",None) or []
+  finish=enum_label(getattr(candidates[0],"finish_reason",None)) if candidates else "NO_CANDIDATE"
+  piece=getattr(response,"text","") or ""
+  response_text+=piece
+  print(f"AI_EDIT_DIAGNOSTICS part={continuation_count+1} finish_reason={finish} prompt_tokens={total_p} candidate_tokens={total_c} thinking_tokens={total_t} response_chars={len(response_text)}",flush=True)
+  try:
+   html=extract_html(response_text)
+   break
+  except RuntimeError as e:
+   if str(e)!="incomplete_html_response":raise
+   if finish!="MAX_TOKENS":raise
+   if continuation_count>=3:raise RuntimeError("output_token_limit_reached")
+   if not candidates or getattr(candidates[0],"content",None) is None:
+    raise RuntimeError("continuation_context_missing")
+   continuation_count+=1
+   response=client.models.generate_content(
+    model="gemini-3.8-flash",
+    contents=[
+     candidates[0].content,
+     "Continue the exact HTML document from the precise point where the previous response stopped. "
+     "Do not repeat any earlier content. Output only the remaining raw HTML, with no Markdown fences "
+     "or explanation. Finish the document with closing body and html tags."
+    ],
+    config={"max_output_tokens":32768}
+   )
+ p,c,t=total_p,total_c,total_t
  if "window.APPORA.auth" in job["original_html"] and "window.APPORA.auth" not in html:raise RuntimeError("appora_auth_integration_missing")
  if "window.APPORA.data" in job["original_html"] and "window.APPORA.data" not in html:raise RuntimeError("appora_cloud_integration_missing")
  html=inject_appora_cloud_support(html,job["appora_app_id"],job["app_name"],supabase_url=job["supabase_url"],publishable_key=job["supabase_publishable_key"])
