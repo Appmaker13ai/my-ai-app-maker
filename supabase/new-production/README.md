@@ -45,7 +45,7 @@ A disposable local Supabase run also confirmed the legacy migration directory ca
 
 ## Local migration validation result
 
-<badge>PASS</badge> GitHub Actions run [50495823511](https://github.com/apporaai/appora-ai/actions/runs/50495823511) validated the `release/new-production` branch using a disposable local Supabase stack. The single CLI migration applied successfully; all expected object-count assertions passed; the optional roadmap seed was applied twice and remained at eight rows; and the local stack was stopped successfully. No hosted Supabase project was changed.
+**PASS** GitHub Actions run [50495823511](https://github.com/apporaai/appora-ai/actions/runs/50495823511) validated the `release/new-production` branch using a disposable local Supabase stack. The single CLI migration applied successfully; all expected object-count assertions passed; the optional roadmap seed was applied twice and remained at eight rows; and the local stack was stopped successfully. No hosted Supabase project was changed.
 
 ## Verified Staging source status
 
