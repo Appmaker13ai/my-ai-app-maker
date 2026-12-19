@@ -25,6 +25,12 @@ Deno.serve(async(req:Request)=>{
   if(!await crypto.subtle.verify("HMAC",key,signature,message))return json({error:"Invalid billing signature."},401);
   const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");if(!serviceKey)return json({error:"Billing service unavailable."},503);
   const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+  if(body.action==="recover_stale_reservations"){
+   const {data,error}=await admin.rpc("appora_recover_stale_ai_credit_reservations",{p_user_id:userData.user.id});
+   if(error)throw error;
+   if(!data||data.ok!==true)return json({error:"Stale reservation recovery could not be confirmed."},500);
+   return json(data);
+  }
   const requestId=String(body.request_id||"");
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))return json({error:"Invalid request ID."},400);
   let result;
