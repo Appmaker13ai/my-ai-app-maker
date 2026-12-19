@@ -25,9 +25,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@v1
+        id: setup-cli
+        uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 3.7.0
 
       - name: Start disposable local Supabase stack
         run: supabase start -x studio,imgproxy,logflare,vector
@@ -63,5 +64,5 @@ jobs:
           echo "PASS: tables=$tables functions=$functions rls=$rls policies=$policies triggers=$triggers"
 
       - name: Stop disposable local Supabase stack
-        if: always()
+        if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
