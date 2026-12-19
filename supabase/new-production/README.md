@@ -53,6 +53,10 @@ Do not copy Staging Test Mode credentials. When Production setup is approved, co
 
 Supabase-provided project keys such as the service-role and publishable/anon keys must be obtained from the new project; never reuse Staging keys. Razorpay Live credentials and webhook configuration are a separate go-live gate and must not be assumed ready.
 
+## GitHub default-branch release warning
+
+The repository default branch `main` is currently behind the Staging release candidate: its tree has only five Edge Function source folders (the APK flow), and its `app.py` does not contain the current AI billing endpoint reference. The Staging branch has 23 deployed/matching Edge Function sources and the current billing/AI flow. Do not deploy `main` to New Production as-is. Before cutover, choose an explicit reviewed release branch/merge strategy based on the completed Staging branch; keep the Staging workflows pinned to Staging.
+
 ## Old Production-only object review
 
 The current `app.py` reads/writes `public.user_apps` and calls `stage-customer-app-for-apk`. It does not call `prepare-customer-apk-upload` or query a database table named `my_apps`; its `my_apps` references are Streamlit session-state variables. Therefore the old Production-only empty `my_apps` table and the old-only `prepare-customer-apk-upload` function are not included in the New Production baseline. This decision is based on current source references and should be revisited only if the app flow changes.
