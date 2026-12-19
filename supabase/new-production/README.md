@@ -2,6 +2,10 @@
 
 This folder is a **separate, data-free preparation package** for the new Supabase project `APPORA-AI-Production`. It is deliberately outside `supabase/migrations/`, so it will not be picked up by the existing Staging migration chain.
 
+## Release-branch migration chain
+
+This branch has exactly one active Supabase CLI migration: `supabase/migrations/20261219140000_appora_clean_production_baseline.sql`. The 41 legacy Staging migration files are preserved under `supabase/staging-migrations-archive/`, outside the CLI migration scan path. The Staging branch itself is unchanged. This creates a clean migration history for New Production while preserving the legacy SQL for audit. The release branch is a candidate only; it has not been deployed to any hosted project.
+
 ## What is included
 
 - `01_schema_baseline.sql`: catalog-derived schema baseline from Staging as verified on 19 Dec 2026.
