@@ -9,10 +9,9 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 const prices: Record<string, number> = {
-  app_html: 4900, app_apk: 14900, edit_html: 1900, edit_apk: 4900,
-  topup_mini: 900, topup_starter: 1900, topup_smart: 4900,
-  monthly_basic: 9900, monthly_pro: 19900, monthly_business: 39900,
-  yearly_basic: 99900, yearly_pro: 199900, yearly_business: 399900,
+  topup_99: 9900, topup_199: 19900,
+  monthly_basic: 24900, monthly_pro: 49900, monthly_business: 99900,
+  yearly_basic: 99900, yearly_pro: 199900, yearly_business: 499900,
 };
 
 function adminKey() {
@@ -40,13 +39,16 @@ Deno.serve(async (req) => {
 
     const body = await req.json();
     const productCode = String(body.product_code ?? "");
+    if (["app_html", "app_apk", "edit_html", "edit_apk"].includes(productCode)) {
+      return json({ error: "Legacy app/edit purchases are retired. HTML downloads are free, APK builds use 100 Credits, and AI edits will use Credits." }, 410);
+    }
     const amount = prices[productCode];
     if (!amount) return json({ error: "Unsupported product code" }, 400);
 
     const appId = body.app_id ? String(body.app_id) : null;
-    const appProducts = ["app_html", "app_apk", "edit_html", "edit_apk"];
+    const appProducts: string[] = [];
     if (appProducts.includes(productCode) && !appId) {
-      return json({ error: "app_id is required for app purchases and edits" }, 400);
+      return json({ error: "app_id is required for this product" }, 400);
     }
 
     const service = createClient(supabaseUrl, adminKey(), { auth: { persistSession: false, autoRefreshToken: false } });
